@@ -381,6 +381,7 @@ async function clearData() {
 }
 
 function ask({ title, body, actions, dismiss }) {
+  if (closeAsk) return Promise.resolve(dismiss);
   const root = document.getElementById("modal");
   root.hidden = false;
   root.innerHTML = `

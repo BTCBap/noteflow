@@ -46,20 +46,20 @@ export function achievements(sessions, streak) {
   const total = sessions.reduce((sum, session) => sum + (session.questionsAnswered || 0), 0);
   const defs = [
     { id: "first", name: "First session", detail: "Finish a practice round", earned: sessions.length >= 1 },
-    { id: "ten", name: "Ten rounds", detail: "Finish 10 sessions", earned: sessions.length >= 10 },
-    { id: "q100", name: "Century", detail: "Answer 100 questions", earned: total >= 100 },
-    { id: "q500", name: "Deep practice", detail: "Answer 500 questions", earned: total >= 500 },
-    { id: "streak3", name: "Three-day flow", detail: "Practice 3 days in a row", earned: streak >= 3 },
-    { id: "streak7", name: "Week of practice", detail: "Practice 7 days in a row", earned: streak >= 7 },
+    { id: "ten", name: "10 sessions", detail: "Finish 10 sessions", earned: sessions.length >= 10 },
+    { id: "q100", name: "100 questions", detail: "Answer 100 questions", earned: total >= 100 },
+    { id: "q500", name: "500 questions", detail: "Answer 500 questions", earned: total >= 500 },
+    { id: "streak3", name: "3-day streak", detail: "Practice 3 days in a row", earned: streak >= 3 },
+    { id: "streak7", name: "7-day streak", detail: "Practice 7 days in a row", earned: streak >= 7 },
     {
       id: "clean",
-      name: "Clean round",
+      name: "Perfect round",
       detail: "Score 100% on 10 or more questions",
       earned: sessions.some((session) => session.accuracy === 1 && session.questionsAnswered >= 10),
     },
     {
       id: "quick",
-      name: "Quick eyes",
+      name: "Under 2 seconds",
       detail: "Average under 2 seconds at 80% or better",
       earned: sessions.some((session) => (
         session.questionsAnswered >= 10

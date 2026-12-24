@@ -35,13 +35,6 @@ function mountHome(main, api) {
   const today = questionsOnDay(sessions, dayKey());
   const goal = settings.dailyGoal;
   const goalPct = Math.min(100, Math.round((today / goal) * 100));
-  const recent = sessions.slice(-8);
-  const accuracy = recent.length
-    ? recent.reduce((sum, session) => sum + session.accuracy, 0) / recent.length
-    : null;
-  const speed = recent.length
-    ? recent.reduce((sum, session) => sum + session.avgReactionMs, 0) / recent.length
-    : null;
   const setup = settings.lastSetup;
   const install = !standalone() && api.model.installEvent
     ? `<button type="button" class="btn btn-ghost" data-install>Install on this phone</button>`
@@ -49,45 +42,21 @@ function mountHome(main, api) {
 
   main.innerHTML = `
     <section class="stack">
-      <div>
-        <p class="kicker">${esc(greeting(profile.name))}</p>
-        <h2>Ready when you are.</h2>
-      </div>
-      <div class="stat-grid">
-        <article class="card">
-          <span class="stat-label">Streak</span>
-          <strong>${streak} ${streak === 1 ? "day" : "days"}</strong>
-        </article>
-        <article class="card">
-          <span class="stat-label">Today</span>
-          <strong>${today}/${goal}</strong>
-          <div class="bar" role="progressbar" aria-label="Daily goal" aria-valuemin="0" aria-valuemax="${goal}" aria-valuenow="${today}">
-            <span style="width:${goalPct}%"></span>
-          </div>
-        </article>
-      </div>
+      <h2>${esc(greeting(profile.name))}</h2>
       <article class="card">
-        <div class="card-row">
+        <div class="stat-grid">
           <div>
-            <span class="stat-label">Recent accuracy</span>
-            <strong>${accuracy == null ? "—" : formatPercent(accuracy)}</strong>
+            <span class="stat-label">Streak</span>
+            <strong class="figure">${streak} ${streak === 1 ? "day" : "days"}</strong>
           </div>
           <div>
-            <span class="stat-label">Recent speed</span>
-            <strong>${speed == null ? "—" : formatSeconds(speed)}</strong>
+            <span class="stat-label">Today</span>
+            <strong class="figure">${today}/${goal}</strong>
+            <div class="bar" role="progressbar" aria-label="Daily goal" aria-valuemin="0" aria-valuemax="${goal}" aria-valuenow="${today}">
+              <span style="width:${goalPct}%"></span>
+            </div>
           </div>
         </div>
-        ${recent.length > 1 ? `
-          <div class="trend-grid">
-            <div>
-              <span class="stat-label">Accuracy trend</span>
-              ${sparkline(recent.map((session) => session.accuracy), { height: 56 })}
-            </div>
-            <div class="spark-speed">
-              <span class="stat-label">Speed trend</span>
-              ${sparkline(recent.map((session) => session.avgReactionMs), { invert: true, height: 56 })}
-            </div>
-          </div>` : ""}
       </article>
       <button type="button" class="btn btn-primary" data-start>Start practice</button>
       <button type="button" class="btn btn-ghost" data-quick>Quick start</button>
@@ -136,13 +105,12 @@ function mountSetup(main, api) {
             <button type="button" data-step="1" aria-label="Increase length">+</button>
           </div>
         </div>
-        <div class="card">
-          <p class="section-label">From your settings</p>
+        <article class="card jump" data-settings tabindex="0" role="button">
+          <p class="section-label">Settings</p>
           <ul class="summary-list">
             ${summaryItems(settings).map((item) => `<li>${esc(item)}</li>`).join("")}
           </ul>
-          <button type="button" class="linkish" data-settings>Adjust clef, range, key, and sound</button>
-        </div>
+        </article>
         <button type="button" class="btn btn-primary" data-begin ${blocked ? "disabled" : ""}>Begin</button>
         ${blocked ? `<p class="help">This range is too narrow for the current clef and key. Widen it in Settings.</p>` : ""}
       </section>
@@ -167,7 +135,15 @@ function mountSetup(main, api) {
         draw();
       });
     });
-    main.querySelector("[data-settings]").addEventListener("click", () => api.go("settings"));
+    const jump = main.querySelector("[data-settings]");
+    const openSettings = () => api.go("settings");
+    jump.addEventListener("click", openSettings);
+    jump.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        openSettings();
+      }
+    });
     main.querySelector("[data-begin]").addEventListener("click", () => {
       if (blocked) return;
       api.startPractice(setup);
@@ -191,8 +167,7 @@ function mountSession(main, api) {
       </div>
       <div class="live-timer">
         <span data-timer>0.0s</span>
-        <span class="focus-pill" data-focus hidden>Focus mode</span>
-        <span class="streak-pill" data-streak hidden></span>
+        <span class="streak-note" data-streak hidden></span>
       </div>
       <div class="paper" data-paper></div>
       <div class="tool-row">
@@ -224,7 +199,6 @@ function mountSession(main, api) {
     bar: main.querySelector("[data-bar]"),
     progress: main.querySelector("[data-progress]"),
     timer: main.querySelector("[data-timer]"),
-    focus: main.querySelector("[data-focus]"),
     streak: main.querySelector("[data-streak]"),
     paper: main.querySelector("[data-paper]"),
     replay: main.querySelector("[data-replay]"),
@@ -288,10 +262,8 @@ function mountSession(main, api) {
     nodes.bar.style.width = `${Math.max(0, Math.min(100, progress))}%`;
     nodes.progress.setAttribute("aria-valuenow", String(Math.round(progress)));
 
-    const focus = prefs.focusMode;
-    nodes.timer.hidden = focus;
-    nodes.focus.hidden = !focus;
-    if (!focus) nodes.timer.textContent = formatSeconds(snap.elapsedMs);
+    nodes.timer.hidden = prefs.focusMode;
+    if (!prefs.focusMode) nodes.timer.textContent = formatSeconds(snap.elapsedMs);
     if (snap.streak > 1 && snap.status === "asking") {
       nodes.streak.hidden = false;
       nodes.streak.textContent = `Streak ${snap.streak}`;
@@ -327,19 +299,11 @@ function mountSession(main, api) {
   function drawQuestion(snap) {
     const question = snap.question;
     const prefs = settings();
-    nodes.paper.classList.remove("enter");
     if (prefs.stimulus === "audio") {
-      nodes.paper.innerHTML = `
-        <div class="listen">
-          <div class="listen-orb" aria-hidden="true"></div>
-          <strong>Listen</strong>
-          <span>${question.mode === "notes" ? "Name the pitch" : "Name the chord"}</span>
-        </div>`;
+      nodes.paper.innerHTML = `<div class="listen"><strong>Listen</strong></div>`;
     } else {
       renderStaff(nodes.paper, question);
     }
-    void nodes.paper.offsetWidth;
-    nodes.paper.classList.add("enter");
     nodes.choices.className = `choices ${question.mode}`;
     nodes.choices.style.gridTemplateColumns = "";
     nodes.choices.style.gridTemplateRows = "";
@@ -417,31 +381,33 @@ function mountResults(main, api) {
   }
   const delta = sessionDelta(result, api.model.resultPrevious);
   const compare = comparisonSentence(result, delta);
-  const kicker = result.reason === "time" ? "Time's up" : result.reason === "ended" ? "Session ended" : "Session complete";
+  const title = result.reason === "time" ? "Time's up" : result.reason === "ended" ? "Session ended" : "Session complete";
   main.innerHTML = `
     <section class="stack">
       <div>
-        <p class="kicker">${esc(kicker)}</p>
+        <h2>${esc(title)}</h2>
         <div class="score">${formatPercent(result.accuracy)}</div>
         <p class="lede">${result.correct} of ${result.questionsAnswered} ${result.mode === "notes" ? "notes" : "chords"} · ${esc(labelDifficulty(result.difficulty))}</p>
       </div>
-      <div class="stat-grid three">
-        <article class="card">
-          <span class="stat-label">Average</span>
-          <strong>${formatSeconds(result.avgReactionMs)}</strong>
-        </article>
-        <article class="card">
-          <span class="stat-label">Fastest</span>
-          <strong>${formatSeconds(result.bestReactionMs)}</strong>
-        </article>
-        <article class="card">
-          <span class="stat-label">Best streak</span>
-          <strong>${result.bestStreak}</strong>
-        </article>
-      </div>
-      <article class="card"><p class="lede" style="margin:0">${esc(compare)}</p></article>
+      <article class="card">
+        <div class="stat-grid three">
+          <div>
+            <span class="stat-label">Average</span>
+            <strong class="figure">${formatSeconds(result.avgReactionMs)}</strong>
+          </div>
+          <div>
+            <span class="stat-label">Fastest</span>
+            <strong class="figure">${formatSeconds(result.bestReactionMs)}</strong>
+          </div>
+          <div>
+            <span class="stat-label">Best streak</span>
+            <strong class="figure">${result.bestStreak}</strong>
+          </div>
+        </div>
+      </article>
+      <p class="lede">${esc(compare)}</p>
       <button type="button" class="btn btn-primary" data-again>Practice again</button>
-      <button type="button" class="btn btn-ghost" data-home>Back to home</button>
+      <button type="button" class="btn btn-ghost" data-home>Home</button>
     </section>
   `;
   main.querySelector("[data-again]").addEventListener("click", () => api.practiceAgain(result));
@@ -456,34 +422,38 @@ function mountProgress(main, api) {
   const streak = practiceStreak(api.model.sessions);
   const total = api.model.sessions.reduce((sum, session) => sum + session.questionsAnswered, 0);
   const timeLabel = formatSpan(api.model.sessions.reduce((sum, session) => sum + (session.durationMs || 0), 0));
-  const badges = achievements(api.model.sessions, streak);
+  const earned = achievements(api.model.sessions, streak).filter((mark) => mark.earned);
   main.innerHTML = `
     <section class="stack">
-      <div class="stat-grid">
-        <article class="card">
-          <span class="stat-label">Sessions</span>
-          <strong>${api.model.sessions.length}</strong>
-        </article>
-        <article class="card">
-          <span class="stat-label">Questions</span>
-          <strong>${total}</strong>
-        </article>
-        <article class="card">
-          <span class="stat-label">Streak</span>
-          <strong>${streak} ${streak === 1 ? "day" : "days"}</strong>
-        </article>
-        <article class="card">
-          <span class="stat-label">Time</span>
-          <strong>${timeLabel}</strong>
-        </article>
-      </div>
-      ${chronological.length > 1 ? `<article class="card">
-        <span class="stat-label">Accuracy</span>
-        ${sparkline(chronological.map((session) => Math.round(session.accuracy * 100)))}
-      </article>
       <article class="card">
-        <span class="stat-label">Speed</span>
-        ${sparkline(chronological.map((session) => session.avgReactionMs), { invert: true })}
+        <div class="stat-grid">
+          <div>
+            <span class="stat-label">Sessions</span>
+            <strong class="figure">${api.model.sessions.length}</strong>
+          </div>
+          <div>
+            <span class="stat-label">Questions</span>
+            <strong class="figure">${total}</strong>
+          </div>
+          <div>
+            <span class="stat-label">Streak</span>
+            <strong class="figure">${streak} ${streak === 1 ? "day" : "days"}</strong>
+          </div>
+          <div>
+            <span class="stat-label">Time</span>
+            <strong class="figure">${timeLabel}</strong>
+          </div>
+        </div>
+      </article>
+      ${chronological.length > 1 ? `<article class="card">
+        <div class="chart-block">
+          <span class="stat-label">Accuracy</span>
+          ${sparkline(chronological.map((session) => Math.round(session.accuracy * 100)))}
+        </div>
+        <div class="chart-block">
+          <span class="stat-label">Speed</span>
+          ${sparkline(chronological.map((session) => session.avgReactionMs), { invert: true })}
+        </div>
       </article>` : ""}
       <div class="chips" role="group" aria-label="Filter history">
         ${chip("all", "All", filter)}
@@ -494,12 +464,12 @@ function mountProgress(main, api) {
         <p class="section-label">History</p>
         ${sessions.map((session) => historyBlock(session)).join("")}
       </article>` : ""}
-      <article class="card">
-        <p class="section-label">Marks</p>
-        <div class="badges">
-          ${badges.map((badge) => `<span class="badge" data-earned="${badge.earned}" title="${esc(badge.detail)}">${esc(badge.name)}</span>`).join("")}
-        </div>
-      </article>
+      ${earned.length ? `<article class="card">
+        <p class="section-label">Earned</p>
+        <ul class="summary-list">
+          ${earned.map((mark) => `<li>${esc(mark.name)}</li>`).join("")}
+        </ul>
+      </article>` : ""}
     </section>
   `;
   main.querySelectorAll("[data-filter]").forEach((button) => {
@@ -551,10 +521,10 @@ function mountSettings(main, api) {
         </div>
         ${switchRow("ambient", "Ambient pad", settings.ambient)}
         ${switchRow("haptics", "Haptics", settings.haptics)}
-        <button type="button" class="btn btn-ghost btn-small" data-preview style="width:100%;margin-top:8px">Preview tone</button>
+        <button type="button" class="btn btn-ghost btn-small" data-preview>Preview tone</button>
       </div>
       <div class="card">
-        <p class="section-label">What you see and hear</p>
+        <p class="section-label">Question</p>
         <div class="seg" role="radiogroup" aria-label="Stimulus">
           ${segButton("stimulus", "both", "Both", settings.stimulus)}
           ${segButton("stimulus", "audio", "Audio only", settings.stimulus)}
@@ -835,17 +805,17 @@ function canPractice(settings, setup) {
 
 function comparisonSentence(result, delta) {
   const mode = result.mode === "notes" ? "notes" : "chords";
-  if (!delta) return `This is your first saved ${mode} session.`;
+  if (!delta) return `First saved ${mode} session.`;
   const accuracy = delta.accuracyPoints === 0
-    ? "Accuracy held steady"
+    ? "Accuracy unchanged"
     : delta.accuracyPoints > 0
       ? `Accuracy up ${delta.accuracyPoints} points`
       : `Accuracy down ${Math.abs(delta.accuracyPoints)} points`;
   const speedHeld = Math.abs(delta.msFaster) < 40;
-  if (delta.accuracyPoints === 0 && speedHeld) return `About the same as your last ${mode} session.`;
-  if (speedHeld) return `${accuracy}, and speed held steady, compared with your last ${mode} session.`;
+  if (delta.accuracyPoints === 0 && speedHeld) return `Same as your last ${mode} session.`;
+  if (speedHeld) return `${accuracy}. Same speed as last time.`;
   const speed = delta.msFaster > 0 ? `${delta.msFaster} ms faster` : `${Math.abs(delta.msFaster)} ms slower`;
-  return `${accuracy}, ${speed} than your last ${mode} session.`;
+  return `${accuracy}, ${speed}.`;
 }
 
 function lengthLabel(setup) {
