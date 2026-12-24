@@ -7,14 +7,11 @@ import { icons } from "./icons.js";
 import { renderStaff } from "./staff.js";
 import {
   KEYS,
-  activeBounds,
   choiceCount,
   correctChoiceIds,
   keyById,
-  qualitiesForDifficulty,
   rangeOptions,
   spokenAnswer,
-  voicingsFor,
 } from "./theory.js";
 import { achievements, practiceStreak, questionsOnDay, sessionDelta, sparkline } from "./stats.js";
 import { dayKey, esc, formatPercent, formatSeconds, formatWhen, greeting } from "./util.js";
@@ -46,24 +43,20 @@ function mountHome(main, api) {
     : null;
   const setup = settings.lastSetup;
   const quick = `${labelMode(setup.mode)} · ${labelDifficulty(setup.difficulty)} · ${lengthLabel(setup)}`;
-  const install = standalone()
-    ? ""
-    : api.model.installEvent
-      ? `<button type="button" class="btn btn-ghost" data-install>Install on this phone</button>`
-      : iosHint();
+  const install = !standalone() && api.model.installEvent
+    ? `<button type="button" class="btn btn-ghost" data-install>Install on this phone</button>`
+    : "";
 
   main.innerHTML = `
     <section class="stack">
       <div>
         <p class="kicker">${esc(greeting(profile.name))}</p>
         <h2>Ready when you are.</h2>
-        <p class="lede">A short round of notes or chords. Your times stay on this device.</p>
       </div>
       <div class="stat-grid">
         <article class="card">
           <span class="stat-label">Streak</span>
           <strong>${streak} ${streak === 1 ? "day" : "days"}</strong>
-          <p class="help">${streak ? "Nice and steady." : "One round today starts it."}</p>
         </article>
         <article class="card">
           <span class="stat-label">Today</span>
@@ -94,7 +87,7 @@ function mountHome(main, api) {
               <span class="stat-label">Speed trend</span>
               ${sparkline(recent.map((session) => session.avgReactionMs), { invert: true, height: 56 })}
             </div>
-          </div>` : `<p class="help">${recent.length ? "One session so far. Another will draw the trend." : "Your trend shows up after a session."}</p>`}
+          </div>` : ""}
       </article>
       <button type="button" class="btn btn-primary" data-start>Start practice</button>
       <button type="button" class="btn btn-ghost" data-quick>Quick start · ${esc(quick)}</button>
@@ -119,8 +112,8 @@ function mountSetup(main, api) {
         <div class="card">
           <p class="section-label">Mode</p>
           <div class="mode-stack">
-            ${modeButton("notes", "Notes", "Name the pitch on the staff.", setup.mode)}
-            ${modeButton("chords", "Chords", "Name the quality: major, minor, seventh…", setup.mode)}
+            ${modeButton("notes", "Notes", setup.mode)}
+            ${modeButton("chords", "Chords", setup.mode)}
           </div>
         </div>
         <div class="card">
@@ -130,8 +123,6 @@ function mountSetup(main, api) {
             ${segButton("difficulty", "intermediate", "Intermediate", setup.difficulty)}
             ${segButton("difficulty", "expert", "Expert", setup.difficulty)}
           </div>
-          <p class="help">${esc(difficultyHelp(setup.difficulty, settings))}</p>
-          <p class="help">${esc(boardCopy(settings, setup))}</p>
         </div>
         <div class="card">
           <p class="section-label">Length</p>
@@ -214,7 +205,6 @@ function mountSession(main, api) {
       <div class="pause-layer" data-pause hidden>
         <div class="card pause-card">
           <h2>Paused</h2>
-          <p>The clock is stopped. Take a breath.</p>
           <button type="button" class="btn btn-primary" data-resume>Resume</button>
           <button type="button" class="btn btn-ghost" data-end>End session</button>
         </div>
@@ -484,23 +474,23 @@ function mountProgress(main, api) {
           <strong>${timeLabel}</strong>
         </article>
       </div>
-      <article class="card">
+      ${chronological.length > 1 ? `<article class="card">
         <span class="stat-label">Accuracy</span>
-        ${chronological.length > 1 ? sparkline(chronological.map((session) => Math.round(session.accuracy * 100))) : `<p class="help">Accuracy over time appears after two sessions in this filter.</p>`}
+        ${sparkline(chronological.map((session) => Math.round(session.accuracy * 100)))}
       </article>
       <article class="card">
-        <span class="stat-label">Speed · faster is higher</span>
-        ${chronological.length > 1 ? sparkline(chronological.map((session) => session.avgReactionMs), { invert: true }) : `<p class="help">Speed over time appears after two sessions in this filter.</p>`}
-      </article>
+        <span class="stat-label">Speed</span>
+        ${sparkline(chronological.map((session) => session.avgReactionMs), { invert: true })}
+      </article>` : ""}
       <div class="chips" role="group" aria-label="Filter history">
         ${chip("all", "All", filter)}
         ${chip("notes", "Notes", filter)}
         ${chip("chords", "Chords", filter)}
       </div>
-      <article class="card">
+      ${sessions.length ? `<article class="card">
         <p class="section-label">History</p>
-        ${sessions.length ? sessions.map((session) => historyBlock(session)).join("") : `<p class="help">No sessions yet. A short round today starts your streak.</p>`}
-      </article>
+        ${sessions.map((session) => historyBlock(session)).join("")}
+      </article>` : ""}
       <article class="card">
         <p class="section-label">Marks</p>
         <div class="badges">
@@ -536,7 +526,6 @@ function mountSettings(main, api) {
         <label class="field">Name
           <input type="text" data-name maxlength="24" autocomplete="nickname" value="${esc(profile.name)}" placeholder="Your name">
         </label>
-        <p class="help">Used only for the greeting. Nothing leaves this phone.</p>
       </div>
       <div class="card">
         <p class="section-label">Appearance</p>
@@ -545,11 +534,11 @@ function mountSettings(main, api) {
           ${segButton("theme", "light", "Light", settings.theme)}
           ${segButton("theme", "system", "System", settings.theme)}
         </div>
-        ${switchRow("focusMode", "Focus mode", "Hide the running reaction timer during practice.", settings.focusMode)}
+        ${switchRow("focusMode", "Focus mode", settings.focusMode)}
       </div>
       <div class="card">
         <p class="section-label">Sound</p>
-        ${switchRow("muted", "Mute", "Silence tones, chimes, and the pad.", settings.muted)}
+        ${switchRow("muted", "Mute", settings.muted)}
         <label class="field" style="margin-top:10px">Volume
           <input type="range" min="0" max="100" step="1" data-volume value="${Math.round(settings.volume * 100)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(settings.volume * 100)}">
         </label>
@@ -557,8 +546,8 @@ function mountSettings(main, api) {
           ${segButton("tone", "soft", "Softer", settings.tone)}
           ${segButton("tone", "bright", "Brighter", settings.tone)}
         </div>
-        ${switchRow("ambient", "Ambient pad", "A quiet background drone. Off if you want only the question.", settings.ambient)}
-        ${switchRow("haptics", "Haptics", "A short vibration on correct and incorrect taps, when the phone allows it.", settings.haptics)}
+        ${switchRow("ambient", "Ambient pad", settings.ambient)}
+        ${switchRow("haptics", "Haptics", settings.haptics)}
         <button type="button" class="btn btn-ghost btn-small" data-preview style="width:100%;margin-top:8px">Preview tone</button>
       </div>
       <div class="card">
@@ -576,7 +565,6 @@ function mountSettings(main, api) {
           ${segButton("clef", "bass", "Bass", settings.clef)}
           ${segButton("clef", "both", "Both", settings.clef)}
         </div>
-        <p class="help">Both picks treble or bass for each question.</p>
       </div>
       <div class="card">
         <p class="section-label">Treble range</p>
@@ -604,9 +592,8 @@ function mountSettings(main, api) {
         <label class="field" style="margin-top:12px">Key
           <select data-key ${settings.keyMode === "specific" ? "" : "disabled"}>${keyOptions(settings.keyId)}</select>
         </label>
-        <p class="help">Off means C major: no sharps or flats in the signature. Random stays within easier keys on Easy.</p>
-        ${switchRow("accidentals", "Accidentals", "Off: only notes that belong to the key. On: sharps and flats outside the key, more often as difficulty rises.", settings.accidentals)}
-        ${switchRow("multipleAttempts", "Multiple attempts", "On: keep going until the right answer. Time is measured to that tap. Off: the first tap is final.", settings.multipleAttempts)}
+        ${switchRow("accidentals", "Accidentals", settings.accidentals)}
+        ${switchRow("multipleAttempts", "Multiple attempts", settings.multipleAttempts)}
       </div>
       <div class="card">
         <p class="section-label">Daily goal</p>
@@ -615,7 +602,6 @@ function mountSettings(main, api) {
           <strong data-goal-value>${settings.dailyGoal}</strong>
           <button type="button" data-goal="5" aria-label="Raise daily goal">+</button>
         </div>
-        <p class="help">Questions per day. The streak counts a day once you finish a session.</p>
       </div>
       <div class="card">
         <p class="section-label">On this device</p>
@@ -625,8 +611,6 @@ function mountSettings(main, api) {
           <button type="button" class="btn btn-danger" data-clear>Erase all data</button>
         </div>
         <input type="file" accept="application/json,.json" data-file hidden>
-        <p class="help">Progress, settings, and your name are stored in this browser only. There is no account.</p>
-        ${iosInstallCopy()}
       </div>
     </section>
   `;
@@ -712,9 +696,9 @@ function mountSettings(main, api) {
   return () => {};
 }
 
-function modeButton(mode, title, copy, current) {
+function modeButton(mode, title, current) {
   return `<button type="button" class="mode-card" data-mode="${mode}" aria-pressed="${mode === current}">
-    <strong>${title}</strong><span>${copy}</span>
+    <strong>${title}</strong>
   </button>`;
 }
 
@@ -722,9 +706,9 @@ function segButton(group, value, label, current) {
   return `<button type="button" data-seg="${group}" data-value="${value}" role="radio" aria-checked="${value === current}">${label}</button>`;
 }
 
-function switchRow(key, title, help, on) {
+function switchRow(key, title, on) {
   return `<label class="switch-row">
-    <span><span class="row-title">${title}</span><span class="row-help">${help}</span></span>
+    <span class="row-title">${title}</span>
     <span class="switch">
       <input type="checkbox" data-switch="${key}" ${on ? "checked" : ""} aria-label="${esc(title)}">
       <span class="switch-ui" aria-hidden="true"></span>
@@ -789,48 +773,10 @@ function summaryItems(settings) {
   ];
 }
 
-function boardCopy(settings, setup) {
-  if (setup.mode === "chords") {
-    const key = settings.keyMode === "specific" ? keyById(settings.keyId) : keyById("C");
-    const clefs = settings.clef === "both" ? ["treble", "bass"] : [settings.clef];
-    const names = qualitiesForDifficulty(setup.difficulty).filter((quality) => clefs.some((clef) => {
-      const bounds = activeBounds(settings, clef, setup.difficulty);
-      return bounds && voicingsFor(quality, bounds, key, settings.accidentals).length > 0;
-    })).map((quality) => quality.name);
-    if (!names.length) return "No chord at this level fits the key and range.";
-    if (settings.clef === "both" || settings.keyMode === "random") {
-      return "Chord buttons are every type at this level that fits the signature and your range.";
-    }
-    return `Chord buttons: ${names.join(", ")}.`;
-  }
-  if (settings.keyMode === "random") {
-    return "Every note that fits the key and your range is on the board. The signature changes each question.";
-  }
-  const key = settings.keyMode === "specific" ? keyById(settings.keyId) : keyById("C");
-  const clefs = settings.clef === "both" ? ["treble", "bass"] : [settings.clef];
-  const parts = clefs.map((clef) => {
-    const count = choiceCount(settings, clef, setup.difficulty, "notes", key);
-    return `${clef === "treble" ? "Treble" : "Bass"} ${count}`;
-  });
-  return `Note buttons: ${parts.join(" · ")}.`;
-}
-
 function canPractice(settings, setup) {
   const clefs = settings.clef === "both" ? ["treble", "bass"] : [settings.clef];
   const key = settings.keyMode === "specific" ? keyById(settings.keyId) : keyById("C");
   return clefs.some((clef) => choiceCount(settings, clef, setup.difficulty, setup.mode, key) > 0);
-}
-
-function difficultyHelp(difficulty, settings) {
-  const base = {
-    easy: "Uses the middle of your range.",
-    intermediate: "Opens the range up.",
-    expert: "Uses your full range and every chord type NoteFlow teaches.",
-  }[difficulty];
-  const accidentals = settings.accidentals
-    ? " Accidentals outside the key show up more often as the level rises."
-    : " Accidentals are off, so only notes that belong to the key appear.";
-  return base + accidentals;
 }
 
 function comparisonSentence(result, delta) {
@@ -886,12 +832,4 @@ function standalone() {
   return window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
 }
 
-function iosHint() {
-  const ua = navigator.userAgent || "";
-  if (!/iphone|ipad|ipod/i.test(ua) || standalone()) return "";
-  return `<p class="help">To install on iPhone: Share, then Add to Home Screen.</p>`;
-}
 
-function iosInstallCopy() {
-  return `<p class="help">Install from the browser menu so NoteFlow opens full screen and keeps working offline after the first visit.</p>`;
-}

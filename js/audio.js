@@ -41,7 +41,9 @@ export function createAudio() {
   // during a fast restart puts a full-scale click on the output.
   function silenceGain(param, time, release) {
     const raw = Number.isFinite(param.value) ? param.value : 0.0001;
-    const level = raw > 0.4 ? 0.0001 : Math.max(raw, 0.0001);
+    // A GainNode starts at 1. Real envelopes stay under this, so a reading
+    // near 1 is that default and not a tone we should ramp down from.
+    const level = raw > 0.85 ? 0.0001 : Math.max(raw, 0.0001);
     param.cancelScheduledValues(time);
     param.setValueAtTime(level, time);
     param.exponentialRampToValueAtTime(0.0001, time + release);
@@ -107,7 +109,7 @@ export function createAudio() {
   function playMidis(midis, { duration, peakScale = 1, lowpass, delay = 0 } = {}) {
     if (!unlock() || settings.muted || settings.volume <= 0 || !midis.length) return null;
     const dur = duration ?? (midis.length > 1 ? 1.65 : 1.2);
-    const peak = ((settings.tone === "bright" ? 0.15 : 0.13) * peakScale) / Math.sqrt(midis.length);
+    const peak = ((settings.tone === "bright" ? 0.4 : 0.34) * peakScale) / Math.sqrt(midis.length);
     const gains = [];
     const oscs = [];
     const begin = ctx.currentTime + delay;

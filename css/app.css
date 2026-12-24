@@ -374,16 +374,13 @@ h2 {
   border-radius: 18px;
   border: 1px solid var(--line);
   background: var(--input);
-  padding: 14px 14px;
-  min-height: 76px;
+  padding: 14px 16px;
+  min-height: 56px;
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: center;
 }
 
 .mode-card strong { font-size: 1.05rem; }
-
-.mode-card span { color: var(--muted); font-size: 0.9rem; line-height: 1.35; }
 
 .mode-card[aria-pressed="true"] {
   border-color: transparent;
@@ -482,8 +479,6 @@ input[type="range"] {
 .switch-row:first-of-type { border-top: 0; }
 
 .row-title { display: block; font-weight: 650; }
-
-.row-help { display: block; color: var(--muted); font-size: 0.86rem; line-height: 1.35; margin-top: 2px; }
 
 .switch { position: relative; width: 52px; height: 32px; flex: none; }
 

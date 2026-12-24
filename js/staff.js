@@ -2,9 +2,13 @@
  * Staff notation as SVG.
  *
  * Treble and bass clefs, key signatures, noteheads, stems, ledgers, and
- * accidentals. The treble glyph is a public-domain path (Wikimedia GClef.svg,
- * author っ, ineligible for copyright). Its anchor sits on the G line.
- * Positions come from theory.staffSteps so clef, range, and signature agree.
+ * accidentals. Positions come from theory.staffSteps so clef, range, and
+ * signature agree.
+ *
+ * The treble glyph is a public-domain path (Wikimedia GClef.svg, author っ).
+ * Its spiral sits on the G line. The bass glyph is a CC0 path (Wikimedia
+ * Clef_Bass_(F).svg, author pd4u). The two dots in that path sit one staff
+ * space above and below the F line.
  */
 
 import { printedAccidental, signatureSlots, staffSteps } from "./theory.js";
@@ -18,6 +22,15 @@ const TREBLE = {
   scale: 2.48,
   anchorX: 7.15,
   anchorY: 24.55,
+};
+
+// Path-space centers of the two bass-clef dots. Their midpoint is the F line.
+// Dot separation in the path is 250; scale LS/250 puts them one staff space apart.
+const BASS = {
+  d: "M567 -386c0,29,23,52,52,52s52,-23,52,-52s-23,-52,-52,-52s-52,23,-52,52zm0,250c0,29,23,52,52,52s52,-23,52,-52s-23,-52,-52,-52s-52,23,-52,52zm-323,136c171,0,292,-86,292,-248c0,-263,-264,-415,-517,-521c-2,-2,-5,-3,-8,-3c-6,0,-11,5,-11,11c0,3,1,6,3,8c203,118,415,265,415,494c0,121,-64,237,-174,237c-79,0,-138,-57,-164,-133c14,8,28,13,43,13c55,0,100,-45,100,-100c0,-58,-44,-107,-100,-107c-60,0,-112,48,-112,107c0,132,103,242,233,242z",
+  scale: LS / 250,
+  anchorX: 619,
+  anchorY: -261,
 };
 
 function el(name, attrs, parent) {
@@ -120,24 +133,14 @@ function drawTreble(parent, gLineY) {
 }
 
 function drawBass(parent, fLineY) {
-  const x = 16;
-  const g = el("g", {
-    fill: "none",
-    stroke: "currentColor",
-    "stroke-width": 2.5,
-    "stroke-linecap": "round",
-    "stroke-linejoin": "round",
-  }, parent);
+  const { d, scale, anchorX, anchorY } = BASS;
+  // Negative Y scale matches the source file, which draws the glyph flipped.
+  const originX = 33;
   el("path", {
-    d: `M ${x + 15} ${fLineY + 1}
-        C ${x + 6} ${fLineY - 20}, ${x - 10} ${fLineY - 22}, ${x - 1} ${fLineY - 1}
-        C ${x + 6} ${fLineY + 16}, ${x + 16} ${fLineY + 18}, ${x + 17} ${fLineY + 7}`,
-  }, g);
-  el("circle", { cx: x + 15.5, cy: fLineY + 1.5, r: 3.15, fill: "currentColor", stroke: "none" }, parent);
-  const dotX = x + 27;
-  el("circle", { cx: dotX, cy: fLineY - LS / 2, r: 2.15, fill: "currentColor" }, parent);
-  el("circle", { cx: dotX, cy: fLineY + LS / 2, r: 2.15, fill: "currentColor" }, parent);
-  return 52;
+    d,
+    fill: "currentColor",
+    transform: `translate(${originX} ${fLineY}) scale(${scale} ${-scale}) translate(${-anchorX} ${-anchorY})`,
+  }, parent);
 }
 
 function ledgerSet(items) {
@@ -269,5 +272,5 @@ export function renderStaff(container, question) {
 }
 
 function drawBassWidth() {
-  return 50;
+  return 46;
 }
