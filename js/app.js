@@ -98,7 +98,14 @@ window.addEventListener("beforeinstallprompt", (event) => {
   if (model.route === "home") go("home");
 });
 
+lockAppHeight();
+window.addEventListener("pageshow", lockAppHeight);
+window.addEventListener("resize", lockAppHeight);
 boot();
+
+function lockAppHeight() {
+  if (navigator.standalone) document.documentElement.style.setProperty("--app-height", "100vh");
+}
 
 async function boot() {
   const data = await loadAll();
@@ -109,6 +116,14 @@ async function boot() {
   audio.apply(model.settings);
   go("home");
   if ("serviceWorker" in navigator) {
+    if (navigator.serviceWorker.controller) {
+      let reloaded = false;
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        if (reloaded) return;
+        reloaded = true;
+        window.location.reload();
+      });
+    }
     navigator.serviceWorker.register("./sw.js").catch(() => {});
   }
 }

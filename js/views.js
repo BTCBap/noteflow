@@ -341,9 +341,12 @@ function mountSession(main, api) {
     void nodes.paper.offsetWidth;
     nodes.paper.classList.add("enter");
     nodes.choices.className = `choices ${question.mode}`;
+    nodes.choices.style.gridTemplateColumns = "";
+    nodes.choices.style.gridTemplateRows = "";
     nodes.choices.innerHTML = question.choices.map((choice) => `
       <button type="button" class="choice" data-id="${esc(choice.id)}" aria-label="${esc(choice.spoken || choice.label)}">${esc(choice.label)}</button>
     `).join("");
+    if (question.mode === "notes") placeNoteKeys(nodes.choices, question.choices);
     if (prefs.stimulus !== "visual") api.audio.playQuestion(question.notes.map((note) => note.midi));
     else api.audio.stopQuestion();
     const clef = question.clef === "bass" ? "Bass clef." : "Treble clef.";
@@ -566,18 +569,27 @@ function mountSettings(main, api) {
           ${segButton("clef", "both", "Both", settings.clef)}
         </div>
       </div>
-      <div class="card">
-        <p class="section-label">Treble range</p>
-        <div class="range-staff" data-range-staff="treble"></div>
-        ${rangeArrows("treble")}
-        <p class="help" data-range-error="treble" hidden>The lowest note needs to sit below the highest.</p>
-      </div>
-      <div class="card">
-        <p class="section-label">Bass range</p>
-        <div class="range-staff" data-range-staff="bass"></div>
-        ${rangeArrows("bass")}
-        <p class="help" data-range-error="bass" hidden>The lowest note needs to sit below the highest.</p>
-      </div>
+      <details class="card range-menu" data-range-menu>
+        <summary>Note range</summary>
+        <div class="range-body">
+          <div>
+            <p class="section-label">Treble</p>
+            <div class="paper range-paper">
+              <div class="range-staff" data-range-staff="treble"></div>
+            </div>
+            ${rangeArrows("treble")}
+            <p class="help" data-range-error="treble" hidden>The lowest note needs to sit below the highest.</p>
+          </div>
+          <div>
+            <p class="section-label">Bass</p>
+            <div class="paper range-paper">
+              <div class="range-staff" data-range-staff="bass"></div>
+            </div>
+            ${rangeArrows("bass")}
+            <p class="help" data-range-error="bass" hidden>The lowest note needs to sit below the highest.</p>
+          </div>
+        </div>
+      </details>
       <div class="card">
         <p class="section-label">Key signature</p>
         <div class="seg" role="radiogroup" aria-label="Key signature mode">
@@ -647,6 +659,7 @@ function mountSettings(main, api) {
 
   function paintRange(clef) {
     const staff = main.querySelector(`[data-range-staff="${clef}"]`);
+    if (!staff) return;
     const lowName = clef === "treble" ? api.model.settings.trebleLow : api.model.settings.bassLow;
     const highName = clef === "treble" ? api.model.settings.trebleHigh : api.model.settings.bassHigh;
     renderStaff(staff, {
@@ -655,8 +668,15 @@ function mountSettings(main, api) {
       notes: [parseNatural(lowName), parseNatural(highName)],
     });
   }
-  paintRange("treble");
-  paintRange("bass");
+  const rangeMenu = main.querySelector("[data-range-menu]");
+  function paintOpenRange() {
+    if (!rangeMenu.open) return;
+    requestAnimationFrame(() => {
+      paintRange("treble");
+      paintRange("bass");
+    });
+  }
+  rangeMenu.addEventListener("toggle", paintOpenRange);
 
   main.querySelectorAll("[data-nudge]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -727,6 +747,21 @@ function switchRow(key, title, on) {
       <span class="switch-ui" aria-hidden="true"></span>
     </span>
   </label>`;
+}
+
+function placeNoteKeys(container, choices) {
+  const steps = [...new Set(choices.map((choice) => Number(String(choice.id).split(":")[0])))]
+    .filter((step) => Number.isInteger(step))
+    .sort((a, b) => a - b);
+  container.style.gridTemplateColumns = `repeat(${Math.max(steps.length, 1)}, minmax(0, 1fr))`;
+  container.style.gridTemplateRows = "repeat(3, minmax(0, 1fr))";
+  container.querySelectorAll(".choice").forEach((button) => {
+    const [step, alter] = button.dataset.id.split(":").map(Number);
+    const column = steps.indexOf(step) + 1;
+    if (column < 1 || !Number.isInteger(alter)) return;
+    button.style.gridColumn = String(column);
+    button.style.gridRow = String(alter + 2);
+  });
 }
 
 function rangeArrows(clef) {
