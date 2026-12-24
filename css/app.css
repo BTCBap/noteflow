@@ -403,6 +403,26 @@ h2 {
   font-size: 0.95rem;
 }
 
+.badges { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--glass-2);
+  color: var(--ink);
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+
+.badge[data-earned="false"] {
+  background: transparent;
+  color: var(--muted);
+  font-weight: 600;
+}
+
 .section-label {
   margin: 0 0 8px;
   font-size: 0.78rem;
@@ -632,6 +652,7 @@ input[type="range"] {
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  justify-content: flex-end;
   padding-bottom: 2px;
 }
 
@@ -647,9 +668,14 @@ input[type="range"] {
 }
 
 .choices.notes {
+  --key: 44px;
+  flex: none;
+  width: max-content;
+  max-width: 100%;
+  align-self: center;
   display: grid;
   gap: 6px;
-  align-content: stretch;
+  align-content: start;
   justify-content: center;
   overflow: hidden;
 }
@@ -678,17 +704,19 @@ input[type="range"] {
 }
 
 .choices.notes .choice {
-  width: 100%;
-  max-width: 76px;
-  min-height: 0;
-  height: auto;
+  width: var(--key);
+  height: var(--key);
+  min-width: var(--key);
+  min-height: var(--key);
+  max-width: var(--key);
+  max-height: var(--key);
   padding: 0 2px;
   justify-self: center;
-  align-self: stretch;
+  align-self: center;
   display: grid;
   place-items: center;
   text-align: center;
-  font-size: clamp(0.78rem, 3.5vw, 1.05rem);
+  font-size: clamp(0.78rem, 3.5vw, 1rem);
 }
 
 .choices.chords .choice {

@@ -379,7 +379,7 @@ function mountProgress(main, api) {
   const streak = practiceStreak(api.model.sessions);
   const total = api.model.sessions.reduce((sum, session) => sum + session.questionsAnswered, 0);
   const timeLabel = formatSpan(api.model.sessions.reduce((sum, session) => sum + (session.durationMs || 0), 0));
-  const earned = achievements(api.model.sessions, streak).filter((mark) => mark.earned);
+
   main.innerHTML = `
     <section class="stack">
       <div class="stat-grid">
@@ -419,12 +419,12 @@ function mountProgress(main, api) {
         <p class="section-label">History</p>
         ${sessions.map((session) => historyBlock(session)).join("")}
       </div>` : `<p class="help">None yet.</p>`}
-      ${earned.length ? `<div>
-        <p class="section-label">Earned</p>
-        <ul class="summary-list">
-          ${earned.map((mark) => `<li>${esc(mark.name)}</li>`).join("")}
-        </ul>
-      </div>` : ""}
+      <div>
+        <p class="section-label">Badges</p>
+        <div class="badges">
+          ${achievements(api.model.sessions, streak).map((badge) => `<span class="badge" data-earned="${badge.earned}">${esc(badge.name)}</span>`).join("")}
+        </div>
+      </div>
     </section>
   `;
   main.querySelectorAll("[data-filter]").forEach((button) => {
@@ -667,8 +667,9 @@ function placeNoteKeys(container, choices) {
   const steps = [...new Set(choices.map((choice) => Number(String(choice.id).split(":")[0])))]
     .filter((step) => Number.isInteger(step))
     .sort((a, b) => a - b);
-  container.style.gridTemplateColumns = `repeat(${Math.max(steps.length, 1)}, minmax(0, 1fr))`;
-  container.style.gridTemplateRows = "repeat(3, minmax(0, 1fr))";
+  const count = Math.max(steps.length, 1);
+  container.style.gridTemplateColumns = `repeat(${count}, var(--key))`;
+  container.style.gridTemplateRows = "repeat(3, var(--key))";
   container.querySelectorAll(".choice").forEach((button) => {
     const [step, alter] = button.dataset.id.split(":").map(Number);
     const column = steps.indexOf(step) + 1;

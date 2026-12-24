@@ -3,7 +3,8 @@
  *
  * Notes are sine or triangle waves through a low-pass filter, with a slow
  * attack and a long release so they read as pure tones rather than beeps.
- * Feedback chimes stay quiet. The incorrect sound is a short low tone.
+ * Question tones, bass notes, and the answer chime share one level.
+ * Low notes put more energy in higher partials so a phone speaker can play them.
  */
 
 export function createAudio() {
@@ -61,12 +62,30 @@ export function createAudio() {
   }
 
   /**
-   * One voice: fundamental plus a very quiet octave partial.
+   * Keep a low note, a middle note, and the answer chime near the same level.
+   * Low partials sit inside the same gain so the voice stays under clipping.
+   */
+  function toneMix(midi, bright) {
+    const freq = 440 * 2 ** ((midi - 69) / 12);
+    // `gain` scales the whole voice. Low notes lean on the octave and the
+    // fourth harmonic, which a phone speaker can play. High notes are pulled
+    // down so the answer chime matches a middle note.
+    if (freq < 150) return { partial: 0.7, fourth: 1.15, gain: 0.62 };
+    if (freq < 230) return { partial: 0.45, fourth: 0.4, gain: 0.95 };
+    if (freq > 1000) return { partial: 0.04, fourth: 0, gain: 0.9 };
+    if (freq > 700) return { partial: 0.05, fourth: 0, gain: 0.95 };
+    return { partial: bright ? 0.12 : 0.035, fourth: 0, gain: 1 };
+  }
+
+  /**
+   * One voice: fundamental plus a quiet octave partial.
    * `bright` opens the filter and raises the partial. `soft` stays near a sine.
+   * Low notes add a fourth harmonic the phone speaker can actually play.
    */
   function voice(midi, when, duration, peak, lowpass) {
     const time = when ?? ctx.currentTime;
     const bright = settings.tone === "bright";
+    const mix = toneMix(midi, bright);
     const freq = 440 * 2 ** ((midi - 69) / 12);
     const osc = ctx.createOscillator();
     const partial = ctx.createOscillator();
@@ -78,7 +97,7 @@ export function createAudio() {
     osc.frequency.value = freq;
     partial.type = "sine";
     partial.frequency.value = freq * 2;
-    partialGain.gain.value = bright ? 0.12 : 0.035;
+    partialGain.gain.value = mix.partial;
 
     filter.type = "lowpass";
     filter.frequency.value = lowpass ?? (bright ? 1700 : 980);
@@ -97,27 +116,46 @@ export function createAudio() {
     partial.connect(partialGain);
     partialGain.connect(filter);
     osc.connect(filter);
+    let fourth = null;
+    if (mix.fourth > 0) {
+      fourth = ctx.createOscillator();
+      const fourthGain = ctx.createGain();
+      fourth.type = "sine";
+      fourth.frequency.value = freq * 4;
+      fourthGain.gain.value = mix.fourth;
+      fourth.connect(fourthGain);
+      fourthGain.connect(filter);
+    }
     filter.connect(gain);
     gain.connect(master);
     osc.start(time);
     partial.start(time);
     osc.stop(time + hold + 0.05);
     partial.stop(time + hold + 0.05);
-    return { osc, partial, gain };
+    if (fourth) {
+      fourth.start(time);
+      fourth.stop(time + hold + 0.05);
+    }
+    return { osc, partial, fourth, gain, mix };
   }
 
-  function playMidis(midis, { duration, peakScale = 1, lowpass, delay = 0 } = {}) {
+  function playMidis(midis, { duration, peakScale = 1, lowpass, delay = 0, spacing = 0.014 } = {}) {
     if (!unlock() || settings.muted || settings.volume <= 0 || !midis.length) return null;
     const dur = duration ?? (midis.length > 1 ? 1.65 : 1.2);
-    const peak = ((settings.tone === "bright" ? 0.4 : 0.34) * peakScale) / Math.sqrt(midis.length);
+    const base = (settings.tone === "bright" ? 0.4 : 0.34) * peakScale;
     const gains = [];
     const oscs = [];
     const begin = ctx.currentTime + delay;
+    // Simultaneous chord tones share the level. A spaced figure, such as the
+    // answer chime, is a series of single notes and should not get quieter.
+    const share = spacing < 0.05 ? Math.sqrt(midis.length) : 1;
     midis.forEach((midi, index) => {
-      const when = begin + index * 0.014;
-      const played = voice(midi, when, dur, peak, lowpass);
+      const when = begin + index * spacing;
+      const mix = toneMix(midi, settings.tone === "bright");
+      const played = voice(midi, when, dur, (base * mix.gain) / share, lowpass);
       gains.push(played.gain);
       oscs.push({ node: played.osc, start: when }, { node: played.partial, start: when });
+      if (played.fourth) oscs.push({ node: played.fourth, start: when });
     });
     return { gains, oscs };
   }
@@ -144,14 +182,12 @@ export function createAudio() {
     stopQuestion();
     if (!unlock()) return;
     if (correct) {
-      // Quiet major third, high and short. Not a fanfare.
-      playMidis([84], { duration: 0.42, peakScale: 0.45, lowpass: 2200 });
-      setTimeout(() => {
-        if (ctx) playMidis([88], { duration: 0.5, peakScale: 0.32, lowpass: 2200 });
-      }, 70);
+      // Same voice as a question note. The second tone waits out the first
+      // so the two peaks do not add.
+      playMidis([84, 88], { duration: 0.28, spacing: 0.26 });
       return;
     }
-    playMidis([43], { duration: 0.16, peakScale: 0.22, lowpass: 380 });
+    playMidis([48], { duration: 0.22 });
   }
 
   function preview() {
