@@ -9,6 +9,8 @@ import {
   keyAlter,
   keyById,
   midiOf,
+  chordButtons,
+  noteButtons,
   noteChoices,
   parseNatural,
   pitchLabel,
@@ -164,33 +166,60 @@ test("easy range sits inside the configured range", () => {
   assert.ok(easy.high.midi > easy.low.midi);
 });
 
-test("chord questions only offer qualities that can appear", () => {
+test("chord questions name the root and the quality", () => {
   const settings = baseSettings({ accidentals: false, keyMode: "off", clef: "treble" });
   const seen = new Set();
   for (let i = 0; i < 30; i += 1) {
     const question = generateQuestion({ settings, difficulty: "easy", mode: "chords", rng: Math.random });
     assert.equal(question.error, undefined);
-    assert.ok(question.choices.some((choice) => choice.id === question.answerId));
-    assert.ok(!question.choices.some((choice) => choice.id === "aug"));
+    const answer = question.choices.find((choice) => choice.id === question.answerId);
+    assert.ok(answer);
+    assert.match(answer.label, /^[A-G][♯♭]* (major|minor|diminished|sus2|sus4)$/);
+    assert.ok(!question.choices.some((choice) => choice.id.endsWith(":aug")));
+    assert.ok(!/[0-9]$/.test(answer.label.replace(/sus[24]/, "sus")));
     seen.add(question.answerId);
   }
-  assert.ok(seen.has("maj") || seen.has("min"));
+  assert.ok([...seen].some((id) => id.endsWith(":maj") || id.endsWith(":min")));
+});
+
+test("note buttons are letters, with sharps and flats, once per spelling", () => {
+  const settings = baseSettings();
+  const question = generateQuestion({ settings, difficulty: "easy", mode: "notes", rng: () => 0.2 });
+  const labels = question.choices.map((choice) => choice.label);
+  assert.ok(labels.includes("C"));
+  assert.ok(labels.includes("C♯"));
+  assert.ok(labels.includes("D♭"));
+  assert.ok(labels.includes("F"));
+  assert.ok(!labels.some((label) => /\d/.test(label)));
+  assert.equal(new Set(question.choices.map((choice) => choice.id)).size, question.choices.length);
+  assert.ok(question.choices.some((choice) => choice.id === question.answerId));
+  const buttons = noteButtons({ low: parseNatural("C4"), high: parseNatural("C5") });
+  assert.equal(buttons.filter((button) => button.label === "C").length, 1);
+  const chords = chordButtons(
+    { low: parseNatural("C4"), high: parseNatural("G5") },
+    keyById("C"),
+    "easy",
+    true,
+  );
+  assert.ok(chords.some((chord) => chord.label === "C major"));
+  assert.ok(chords.some((chord) => chord.label === "C minor"));
+  assert.equal(chords.filter((chord) => chord.label === "C major").length, 1);
 });
 
 test("audio-only accepts enharmonic note names", () => {
   const question = {
     mode: "notes",
-    answerId: "0:1:4",
+    answerId: "0:1",
     notes: [{ midi: 61, step: 0, alter: 1, octave: 4 }],
     choices: [
-      { id: "0:1:4", midi: 61 },
-      { id: "1:-1:4", midi: 61 },
-      { id: "1:0:4", midi: 62 },
+      { id: "0:1", midi: 1 },
+      { id: "1:-1", midi: 1 },
+      { id: "1:0", midi: 2 },
     ],
   };
-  assert.equal(isChoiceCorrect(question, "1:-1:4", "audio"), true);
-  assert.equal(isChoiceCorrect(question, "1:-1:4", "both"), false);
-  assert.deepEqual(correctChoiceIds(question, "audio").sort(), ["0:1:4", "1:-1:4"]);
+  assert.equal(isChoiceCorrect(question, "1:-1", "audio"), true);
+  assert.equal(isChoiceCorrect(question, "1:-1", "both"), false);
+  assert.deepEqual(correctChoiceIds(question, "audio").sort(), ["0:1", "1:-1"]);
 });
 
 test("streak counts consecutive local days and pauses after a gap", () => {

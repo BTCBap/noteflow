@@ -10,6 +10,7 @@ import {
   choiceCount,
   correctChoiceIds,
   keyById,
+  parseNatural,
   rangeOptions,
   spokenAnswer,
 } from "./theory.js";
@@ -42,7 +43,6 @@ function mountHome(main, api) {
     ? recent.reduce((sum, session) => sum + session.avgReactionMs, 0) / recent.length
     : null;
   const setup = settings.lastSetup;
-  const quick = `${labelMode(setup.mode)} · ${labelDifficulty(setup.difficulty)} · ${lengthLabel(setup)}`;
   const install = !standalone() && api.model.installEvent
     ? `<button type="button" class="btn btn-ghost" data-install>Install on this phone</button>`
     : "";
@@ -90,7 +90,7 @@ function mountHome(main, api) {
           </div>` : ""}
       </article>
       <button type="button" class="btn btn-primary" data-start>Start practice</button>
-      <button type="button" class="btn btn-ghost" data-quick>Quick start · ${esc(quick)}</button>
+      <button type="button" class="btn btn-ghost" data-quick>Quick start</button>
       ${install}
     </section>
   `;
@@ -568,18 +568,14 @@ function mountSettings(main, api) {
       </div>
       <div class="card">
         <p class="section-label">Treble range</p>
-        <div class="pair">
-          ${rangeField("trebleLow", "Lowest", settings.trebleLow)}
-          ${rangeField("trebleHigh", "Highest", settings.trebleHigh)}
-        </div>
+        <div class="range-staff" data-range-staff="treble"></div>
+        ${rangeArrows("treble")}
         <p class="help" data-range-error="treble" hidden>The lowest note needs to sit below the highest.</p>
       </div>
       <div class="card">
         <p class="section-label">Bass range</p>
-        <div class="pair">
-          ${rangeField("bassLow", "Lowest", settings.bassLow)}
-          ${rangeField("bassHigh", "Highest", settings.bassHigh)}
-        </div>
+        <div class="range-staff" data-range-staff="bass"></div>
+        ${rangeArrows("bass")}
         <p class="help" data-range-error="bass" hidden>The lowest note needs to sit below the highest.</p>
       </div>
       <div class="card">
@@ -649,23 +645,40 @@ function mountSettings(main, api) {
     api.audio.preview();
   });
 
-  main.querySelectorAll("[data-range]").forEach((select) => {
-    select.addEventListener("change", () => {
-      const field = select.dataset.range;
+  function paintRange(clef) {
+    const staff = main.querySelector(`[data-range-staff="${clef}"]`);
+    const lowName = clef === "treble" ? api.model.settings.trebleLow : api.model.settings.bassLow;
+    const highName = clef === "treble" ? api.model.settings.trebleHigh : api.model.settings.bassHigh;
+    renderStaff(staff, {
+      clef,
+      key: keyById("C"),
+      notes: [parseNatural(lowName), parseNatural(highName)],
+    });
+  }
+  paintRange("treble");
+  paintRange("bass");
+
+  main.querySelectorAll("[data-nudge]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const field = button.dataset.nudge;
+      const dir = Number(button.dataset.dir);
       const clef = field.startsWith("treble") ? "treble" : "bass";
       const lowField = clef === "treble" ? "trebleLow" : "bassLow";
       const highField = clef === "treble" ? "trebleHigh" : "bassHigh";
-      const next = { ...api.model.settings, [field]: select.value };
+      const current = api.model.settings[field];
+      const index = NOTES.indexOf(current) + dir;
+      const error = main.querySelector(`[data-range-error="${clef}"]`);
+      if (index < 0 || index >= NOTES.length) return;
+      const next = { ...api.model.settings, [field]: NOTES[index] };
       const low = NOTES.indexOf(next[lowField]);
       const high = NOTES.indexOf(next[highField]);
-      const error = main.querySelector(`[data-range-error="${clef}"]`);
       if (low < 0 || high < 0 || low >= high) {
-        select.value = api.model.settings[field];
         error.hidden = false;
         return;
       }
       error.hidden = true;
-      api.updateSettings({ [field]: select.value });
+      api.updateSettings({ [field]: NOTES[index] });
+      paintRange(clef);
     });
   });
 
@@ -716,9 +729,17 @@ function switchRow(key, title, on) {
   </label>`;
 }
 
-function rangeField(key, label, value) {
-  const options = NOTES.map((note) => `<option value="${note}" ${note === value ? "selected" : ""}>${note}</option>`).join("");
-  return `<label class="field">${label}<select data-range="${key}">${options}</select></label>`;
+function rangeArrows(clef) {
+  const low = clef === "treble" ? "trebleLow" : "bassLow";
+  const high = clef === "treble" ? "trebleHigh" : "bassHigh";
+  const name = clef === "treble" ? "treble" : "bass";
+  const end = (field, label) => `
+    <div class="range-end">
+      <span>${label}</span>
+      <button type="button" data-nudge="${field}" data-dir="-1" aria-label="Move the ${label.toLowerCase()} ${name} note down">↓</button>
+      <button type="button" data-nudge="${field}" data-dir="1" aria-label="Move the ${label.toLowerCase()} ${name} note up">↑</button>
+    </div>`;
+  return `<div class="range-controls">${end(low, "Low")}${end(high, "High")}</div>`;
 }
 
 function keyOptions(selected) {
@@ -764,8 +785,6 @@ function summaryItems(settings) {
       : keyById(settings.keyId).name;
   return [
     clef,
-    `Treble ${settings.trebleLow}–${settings.trebleHigh}`,
-    `Bass ${settings.bassLow}–${settings.bassHigh}`,
     key,
     settings.accidentals ? "Accidentals on" : "Diatonic notes only",
     settings.multipleAttempts ? "Multiple attempts" : "First tap is final",

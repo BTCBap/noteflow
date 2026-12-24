@@ -7,7 +7,8 @@
  *
  * Key signatures change which alter is "expected" for a letter. If the written
  * alter matches the signature, nothing is printed on the notehead. The answer
- * button still uses the sounding name (F♯ in G major, not F).
+ * button still uses the sounding name (F♯ in G major, not F), without the octave.
+ * Chord buttons name the root and the quality, such as C major.
  */
 
 export const STEPS = ["C", "D", "E", "F", "G", "A", "B"];
@@ -147,6 +148,30 @@ export function pitchLabel(pitch) {
   return `${STEPS[pitch.step]}${ALTER_GLYPH[pitch.alter] ?? ""}${pitch.octave}`;
 }
 
+/** Letter and accidental only, so C4 and C5 share one button. */
+export function letterLabel(pitch) {
+  return `${STEPS[pitch.step]}${ALTER_GLYPH[pitch.alter] ?? ""}`;
+}
+
+const QUALITY_PHRASE = {
+  maj: "major",
+  min: "minor",
+  dim: "diminished",
+  aug: "augmented",
+  sus2: "sus2",
+  sus4: "sus4",
+  dom7: "dominant 7",
+  maj7: "major 7",
+  min7: "minor 7",
+  m7b5: "half-diminished 7",
+  dim7: "diminished 7",
+  minmaj7: "minor major 7",
+};
+
+export function chordPhrase(quality) {
+  return QUALITY_PHRASE[quality.id] || quality.name.toLowerCase();
+}
+
 /** Spoken form for screen readers. Adds "natural" only when the signature would have altered the letter. */
 export function pitchSpoken(pitch, key = null) {
   const name = STEPS[pitch.step];
@@ -234,6 +259,58 @@ export function noteChoices(low, high, key, accidentals) {
   return notes;
 }
 
+function letterSpoken(pitch) {
+  const name = STEPS[pitch.step];
+  const accidental = { "-2": " double flat", "-1": " flat", 0: "", 1: " sharp", 2: " double sharp" }[String(pitch.alter)] || "";
+  return `${name}${accidental}`;
+}
+
+function pitchClassOf(pitch) {
+  return ((midiOf(pitch) % 12) + 12) % 12;
+}
+
+/**
+ * Every answer button for a note question.
+ * One button per letter and accidental in the selected range. Octaves collapse,
+ * and flat, natural, and sharp are all present on every question.
+ */
+export function noteButtons(bounds) {
+  const start = diatonicIndex(bounds.low.step, bounds.low.octave);
+  const end = diatonicIndex(bounds.high.step, bounds.high.octave);
+  const seen = new Set();
+  const buttons = [];
+  for (let index = start; index <= end; index += 1) {
+    const base = pitchFromIndex(index, 0);
+    if (seen.has(base.step)) continue;
+    seen.add(base.step);
+    for (const alter of [-1, 0, 1]) {
+      const pitch = { step: base.step, alter, octave: base.octave };
+      buttons.push({
+        id: `${base.step}:${alter}`,
+        label: letterLabel(pitch),
+        spoken: letterSpoken(pitch),
+        midi: pitchClassOf(pitch),
+        step: base.step,
+        alter,
+      });
+    }
+  }
+  buttons.sort((a, b) => a.step - b.step || a.alter - b.alter);
+  return buttons;
+}
+
+/** The range saved in settings, before difficulty narrows what is asked. */
+export function selectedBounds(settings, clef) {
+  try {
+    const low = parseNatural(clef === "bass" ? settings.bassLow : settings.trebleLow);
+    const high = parseNatural(clef === "bass" ? settings.bassHigh : settings.trebleHigh);
+    if (diatonicIndex(high.step, high.octave) <= diatonicIndex(low.step, low.octave)) return null;
+    return { low, high };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Easy and intermediate use the inner part of the configured range.
  * A range that is already small is left alone so the drill does not collapse
@@ -306,6 +383,32 @@ export function voicingsFor(quality, bounds, key, accidentals) {
   return voicings;
 }
 
+/**
+ * Every chord the board offers: root plus quality, such as C major.
+ * The same root and quality in another octave is one button.
+ */
+export function chordButtons(bounds, key, difficulty, accidentals) {
+  const buttons = new Map();
+  for (const quality of qualitiesForDifficulty(difficulty)) {
+    for (const notes of voicingsFor(quality, bounds, key, accidentals)) {
+      const root = notes[0];
+      const id = `${root.step}:${root.alter}:${quality.id}`;
+      if (buttons.has(id)) continue;
+      const phrase = chordPhrase(quality);
+      buttons.set(id, {
+        id,
+        label: `${letterLabel(root)} ${phrase}`,
+        spoken: `${letterSpoken(root)} ${phrase}`,
+        midi: pitchClassOf(root),
+        qualityId: quality.id,
+        step: root.step,
+        alter: root.alter,
+      });
+    }
+  }
+  return [...buttons.values()].sort((a, b) => a.step - b.step || a.alter - b.alter || a.qualityId.localeCompare(b.qualityId));
+}
+
 function selectKey(settings, difficulty, rng) {
   if (settings.keyMode === "specific") return keyById(settings.keyId);
   if (settings.keyMode !== "random") return keyById("C");
@@ -336,16 +439,18 @@ function pickWeighted(notes, difficulty, rng, avoidKey) {
 }
 
 function buildNoteQuestion({ clef, key, bounds, difficulty, settings, rng, avoidKey }) {
-  const choices = noteChoices(bounds.low, bounds.high, key, settings.accidentals);
-  if (!choices.length) return { error: "range" };
-  const note = pickWeighted(choices, difficulty, rng, avoidKey);
+  const pool = noteChoices(bounds.low, bounds.high, key, settings.accidentals);
+  const selected = selectedBounds(settings, clef);
+  const choices = selected ? noteButtons(selected) : [];
+  if (!pool.length || !choices.length) return { error: "range" };
+  const note = pickWeighted(pool, difficulty, rng, avoidKey);
   return {
     id: `n-${note.id}-${clef}-${key.id}`,
     mode: "notes",
     clef,
     key,
     notes: [note],
-    answerId: note.id,
+    answerId: `${note.step}:${note.alter}`,
     repeatKey: note.id,
     choices: choices.map((choice) => ({
       id: choice.id,
@@ -371,21 +476,23 @@ function buildChordQuestion({ clef, key, bounds, difficulty, settings, rng, avoi
     if (filtered.length) pool = filtered;
   }
   const chosen = pool[Math.floor(rng() * pool.length)];
-  const available = new Set(playable.map((item) => item.quality.id));
-  const choices = qualities.filter((quality) => available.has(quality.id));
+  const selected = selectedBounds(settings, clef) || bounds;
+  const choices = chordButtons(selected, key, difficulty, settings.accidentals);
+  const root = chosen.notes[0];
   return {
     id: `c-${chosen.repeatKey}-${clef}`,
     mode: "chords",
     clef,
     key,
     notes: chosen.notes,
-    answerId: chosen.quality.id,
+    answerId: `${root.step}:${root.alter}:${chosen.quality.id}`,
     repeatKey: chosen.repeatKey,
-    choices: choices.map((quality) => ({
-      id: quality.id,
-      label: quality.name,
-      spoken: `${quality.name} chord`,
-      midi: null,
+    choices: choices.map((choice) => ({
+      id: choice.id,
+      label: choice.label,
+      spoken: choice.spoken,
+      midi: choice.midi,
+      qualityId: choice.qualityId,
     })),
   };
 }
@@ -404,40 +511,42 @@ export function generateQuestion({ settings, difficulty, mode, rng = Math.random
   return mode === "chords" ? buildChordQuestion(args) : buildNoteQuestion(args);
 }
 
+function sameSound(question, choice) {
+  if (!choice) return false;
+  if (question.mode === "notes") return choice.midi === ((question.notes[0].midi % 12) + 12) % 12;
+  const answer = question.choices.find((item) => item.id === question.answerId);
+  return Boolean(answer && choice.qualityId === answer.qualityId && choice.midi === answer.midi);
+}
+
 export function isChoiceCorrect(question, choiceId, stimulus) {
   if (!question || choiceId == null) return false;
   if (choiceId === question.answerId) return true;
-  // Audio-only notes: C♯ and D♭ are the same sound, so either spelling counts.
-  if (stimulus === "audio" && question.mode === "notes") {
-    const midi = question.notes[0].midi;
-    const choice = question.choices.find((item) => item.id === choiceId);
-    return Boolean(choice && choice.midi === midi);
-  }
-  return false;
+  // Audio-only: C♯ and D♭ are the same sound, and the octave is not on the button.
+  if (stimulus !== "audio") return false;
+  const choice = question.choices.find((item) => item.id === choiceId);
+  return sameSound(question, choice);
 }
 
 export function correctChoiceIds(question, stimulus) {
   if (!question) return [];
-  if (stimulus === "audio" && question.mode === "notes") {
-    const midi = question.notes[0].midi;
-    return question.choices.filter((choice) => choice.midi === midi).map((choice) => choice.id);
+  if (stimulus === "audio") {
+    return question.choices.filter((choice) => sameSound(question, choice)).map((choice) => choice.id);
   }
   return [question.answerId];
 }
 
 export function spokenAnswer(question) {
   if (!question) return "";
-  if (question.mode === "notes") return pitchSpoken(question.notes[0], question.key);
-  const quality = QUALITIES.find((item) => item.id === question.answerId);
-  return quality ? `${quality.name} chord` : "the chord";
+  const choice = question.choices?.find((item) => item.id === question.answerId);
+  if (choice) return choice.spoken;
+  if (question.mode === "notes") return letterSpoken(question.notes[0]);
+  return "the chord";
 }
 
 /** How many answer buttons a clef will show for the current key and difficulty. */
 export function choiceCount(settings, clef, difficulty, mode, key) {
-  const bounds = activeBounds(settings, clef, difficulty);
+  const bounds = selectedBounds(settings, clef);
   if (!bounds) return 0;
-  if (mode !== "chords") return noteChoices(bounds.low, bounds.high, key, settings.accidentals).length;
-  return qualitiesForDifficulty(difficulty).filter((quality) => (
-    voicingsFor(quality, bounds, key, settings.accidentals).length > 0
-  )).length;
+  if (mode === "chords") return chordButtons(bounds, key, difficulty, settings.accidentals).length;
+  return noteButtons(bounds).length;
 }
