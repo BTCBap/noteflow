@@ -37,15 +37,24 @@ export function createAudio() {
     syncPad();
   }
 
+  // A fresh GainNode stays at 1 until its envelope runs. Reading that default
+  // during a fast restart puts a full-scale click on the output.
+  function silenceGain(param, time, release) {
+    const raw = Number.isFinite(param.value) ? param.value : 0.0001;
+    const level = raw > 0.4 ? 0.0001 : Math.max(raw, 0.0001);
+    param.cancelScheduledValues(time);
+    param.setValueAtTime(level, time);
+    param.exponentialRampToValueAtTime(0.0001, time + release);
+  }
+
   function stopHandle(handle) {
     if (!handle || !ctx) return;
     const time = ctx.currentTime;
-    for (const gain of handle.gains) {
-      gain.gain.cancelScheduledValues(time);
-      gain.gain.setTargetAtTime(0.0001, time, 0.02);
-    }
+    const release = 0.025;
+    for (const gain of handle.gains) silenceGain(gain.gain, time, release);
     for (const osc of handle.oscs) {
-      try { osc.stop(time + 0.08); } catch { /* already stopped */ }
+      const stopAt = Math.max(time + release, osc.start + 0.001);
+      try { osc.node.stop(stopAt); } catch { /* already stopped */ }
     }
   }
 
@@ -75,7 +84,10 @@ export function createAudio() {
 
     const attack = bright ? 0.018 : 0.04;
     const hold = Math.max(duration, attack + 0.22);
-    gain.gain.setValueAtTime(0.0001, time);
+    const now = ctx.currentTime;
+    // Hold silence until `time`. Otherwise the default gain of 1 plays through.
+    gain.gain.setValueAtTime(0.0001, now);
+    if (time > now + 0.001) gain.gain.setValueAtTime(0.0001, time);
     gain.gain.exponentialRampToValueAtTime(Math.max(peak, 0.0002), time + attack);
     gain.gain.exponentialRampToValueAtTime(Math.max(peak * 0.55, 0.0002), time + attack + 0.16);
     gain.gain.exponentialRampToValueAtTime(0.0001, time + hold);
@@ -92,24 +104,29 @@ export function createAudio() {
     return { osc, partial, gain };
   }
 
-  function playMidis(midis, { duration, peakScale = 1, lowpass } = {}) {
+  function playMidis(midis, { duration, peakScale = 1, lowpass, delay = 0 } = {}) {
     if (!unlock() || settings.muted || settings.volume <= 0 || !midis.length) return null;
     const dur = duration ?? (midis.length > 1 ? 1.65 : 1.2);
     const peak = ((settings.tone === "bright" ? 0.15 : 0.13) * peakScale) / Math.sqrt(midis.length);
     const gains = [];
     const oscs = [];
+    const begin = ctx.currentTime + delay;
     midis.forEach((midi, index) => {
-      const played = voice(midi, ctx.currentTime + index * 0.014, dur, peak, lowpass);
+      const when = begin + index * 0.014;
+      const played = voice(midi, when, dur, peak, lowpass);
       gains.push(played.gain);
-      oscs.push(played.osc, played.partial);
+      oscs.push({ node: played.osc, start: when }, { node: played.partial, start: when });
     });
     return { gains, oscs };
   }
 
   function playQuestion(midis) {
+    // Let the previous tone fall away before the new attack, so repeated
+    // "Hear again" taps replace the sound instead of stacking it.
+    const delay = question ? 0.03 : 0;
     stopQuestion();
     lastMidis = midis.slice();
-    question = playMidis(midis);
+    question = playMidis(midis, { delay });
   }
 
   function replay() {
