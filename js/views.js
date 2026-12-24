@@ -34,7 +34,6 @@ function mountHome(main, api) {
   const streak = practiceStreak(sessions);
   const today = questionsOnDay(sessions, dayKey());
   const goal = settings.dailyGoal;
-  const goalPct = Math.min(100, Math.round((today / goal) * 100));
   const setup = settings.lastSetup;
   const install = !standalone() && api.model.installEvent
     ? `<button type="button" class="btn btn-ghost" data-install>Install on this phone</button>`
@@ -43,21 +42,16 @@ function mountHome(main, api) {
   main.innerHTML = `
     <section class="stack">
       <h2>${esc(greeting(profile.name))}</h2>
-      <article class="card">
-        <div class="stat-grid">
-          <div>
-            <span class="stat-label">Streak</span>
-            <strong class="figure">${streak} ${streak === 1 ? "day" : "days"}</strong>
-          </div>
-          <div>
-            <span class="stat-label">Today</span>
-            <strong class="figure">${today}/${goal}</strong>
-            <div class="bar" role="progressbar" aria-label="Daily goal" aria-valuemin="0" aria-valuemax="${goal}" aria-valuenow="${today}">
-              <span style="width:${goalPct}%"></span>
-            </div>
-          </div>
+      <div class="stat-grid">
+        <div>
+          <span class="stat-label">Streak</span>
+          <strong class="figure">${streak} ${streak === 1 ? "day" : "days"}</strong>
         </div>
-      </article>
+        <div>
+          <span class="stat-label">Today</span>
+          <strong class="figure">${today}/${goal}</strong>
+        </div>
+      </div>
       <button type="button" class="btn btn-primary" data-start>Start practice</button>
       <button type="button" class="btn btn-ghost" data-quick>Quick start</button>
       ${install}
@@ -78,14 +72,14 @@ function mountSetup(main, api) {
     const blocked = !canPractice(settings, setup);
     main.innerHTML = `
       <section class="stack">
-        <div class="card">
+        <div class="group">
           <p class="section-label">Mode</p>
-          <div class="mode-stack">
-            ${modeButton("notes", "Notes", setup.mode)}
-            ${modeButton("chords", "Chords", setup.mode)}
+          <div class="seg" role="radiogroup" aria-label="Mode">
+            ${segButton("mode", "notes", "Notes", setup.mode)}
+            ${segButton("mode", "chords", "Chords", setup.mode)}
           </div>
         </div>
-        <div class="card">
+        <div class="group">
           <p class="section-label">Difficulty</p>
           <div class="seg" role="radiogroup" aria-label="Difficulty">
             ${segButton("difficulty", "easy", "Easy", setup.difficulty)}
@@ -93,7 +87,7 @@ function mountSetup(main, api) {
             ${segButton("difficulty", "expert", "Expert", setup.difficulty)}
           </div>
         </div>
-        <div class="card">
+        <div class="group">
           <p class="section-label">Length</p>
           <div class="seg" role="radiogroup" aria-label="Session length">
             ${segButton("limitType", "questions", "Questions", setup.limitType)}
@@ -105,22 +99,10 @@ function mountSetup(main, api) {
             <button type="button" data-step="1" aria-label="Increase length">+</button>
           </div>
         </div>
-        <article class="card jump" data-settings tabindex="0" role="button">
-          <p class="section-label">Settings</p>
-          <ul class="summary-list">
-            ${summaryItems(settings).map((item) => `<li>${esc(item)}</li>`).join("")}
-          </ul>
-        </article>
         <button type="button" class="btn btn-primary" data-begin ${blocked ? "disabled" : ""}>Begin</button>
-        ${blocked ? `<p class="help">This range is too narrow for the current clef and key. Widen it in Settings.</p>` : ""}
+        ${blocked ? `<p class="help">Range is too narrow.</p><button type="button" class="btn btn-ghost" data-settings>Settings</button>` : ""}
       </section>
     `;
-    main.querySelectorAll("[data-mode]").forEach((button) => {
-      button.addEventListener("click", () => {
-        setup.mode = button.dataset.mode;
-        draw();
-      });
-    });
     main.querySelectorAll("[data-seg]").forEach((button) => {
       button.addEventListener("click", () => {
         setup[button.dataset.seg] = button.dataset.value;
@@ -135,15 +117,7 @@ function mountSetup(main, api) {
         draw();
       });
     });
-    const jump = main.querySelector("[data-settings]");
-    const openSettings = () => api.go("settings");
-    jump.addEventListener("click", openSettings);
-    jump.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        openSettings();
-      }
-    });
+    main.querySelector("[data-settings]")?.addEventListener("click", () => api.go("settings"));
     main.querySelector("[data-begin]").addEventListener("click", () => {
       if (blocked) return;
       api.startPractice(setup);
@@ -178,16 +152,15 @@ function mountSession(main, api) {
         <div class="choices" data-choices role="group" aria-label="Answers"></div>
       </div>
       <div class="pause-layer" data-pause hidden>
-        <div class="card pause-card">
+        <div class="sheet pause-card">
           <h2>Paused</h2>
           <button type="button" class="btn btn-primary" data-resume>Resume</button>
           <button type="button" class="btn btn-ghost" data-end>End session</button>
         </div>
       </div>
-      <div class="card error-card" data-error hidden>
-        <h2>Nothing fits these settings</h2>
-        <p class="help">Widen a clef range, or turn accidentals on, then start again.</p>
-        <button type="button" class="btn btn-primary" data-fix>Open settings</button>
+      <div data-error hidden>
+        <p class="help">Range is too narrow.</p>
+        <button type="button" class="btn btn-primary" data-fix>Settings</button>
       </div>
     </section>
   `;
@@ -387,24 +360,8 @@ function mountResults(main, api) {
       <div>
         <h2>${esc(title)}</h2>
         <div class="score">${formatPercent(result.accuracy)}</div>
-        <p class="lede">${result.correct} of ${result.questionsAnswered} ${result.mode === "notes" ? "notes" : "chords"} · ${esc(labelDifficulty(result.difficulty))}</p>
+        <p class="lede">${result.correct} of ${result.questionsAnswered} ${result.mode === "notes" ? "notes" : "chords"} · ${esc(labelDifficulty(result.difficulty))} · ${formatSeconds(result.avgReactionMs)} average</p>
       </div>
-      <article class="card">
-        <div class="stat-grid three">
-          <div>
-            <span class="stat-label">Average</span>
-            <strong class="figure">${formatSeconds(result.avgReactionMs)}</strong>
-          </div>
-          <div>
-            <span class="stat-label">Fastest</span>
-            <strong class="figure">${formatSeconds(result.bestReactionMs)}</strong>
-          </div>
-          <div>
-            <span class="stat-label">Best streak</span>
-            <strong class="figure">${result.bestStreak}</strong>
-          </div>
-        </div>
-      </article>
       <p class="lede">${esc(compare)}</p>
       <button type="button" class="btn btn-primary" data-again>Practice again</button>
       <button type="button" class="btn btn-ghost" data-home>Home</button>
@@ -425,27 +382,25 @@ function mountProgress(main, api) {
   const earned = achievements(api.model.sessions, streak).filter((mark) => mark.earned);
   main.innerHTML = `
     <section class="stack">
-      <article class="card">
-        <div class="stat-grid">
-          <div>
-            <span class="stat-label">Sessions</span>
-            <strong class="figure">${api.model.sessions.length}</strong>
-          </div>
-          <div>
-            <span class="stat-label">Questions</span>
-            <strong class="figure">${total}</strong>
-          </div>
-          <div>
-            <span class="stat-label">Streak</span>
-            <strong class="figure">${streak} ${streak === 1 ? "day" : "days"}</strong>
-          </div>
-          <div>
-            <span class="stat-label">Time</span>
-            <strong class="figure">${timeLabel}</strong>
-          </div>
+      <div class="stat-grid">
+        <div>
+          <span class="stat-label">Sessions</span>
+          <strong class="figure">${api.model.sessions.length}</strong>
         </div>
-      </article>
-      ${chronological.length > 1 ? `<article class="card">
+        <div>
+          <span class="stat-label">Questions</span>
+          <strong class="figure">${total}</strong>
+        </div>
+        <div>
+          <span class="stat-label">Streak</span>
+          <strong class="figure">${streak} ${streak === 1 ? "day" : "days"}</strong>
+        </div>
+        <div>
+          <span class="stat-label">Time</span>
+          <strong class="figure">${timeLabel}</strong>
+        </div>
+      </div>
+      ${chronological.length > 1 ? `<div>
         <div class="chart-block">
           <span class="stat-label">Accuracy</span>
           ${sparkline(chronological.map((session) => Math.round(session.accuracy * 100)))}
@@ -454,36 +409,28 @@ function mountProgress(main, api) {
           <span class="stat-label">Speed</span>
           ${sparkline(chronological.map((session) => session.avgReactionMs), { invert: true })}
         </div>
-      </article>` : ""}
+      </div>` : ""}
       <div class="chips" role="group" aria-label="Filter history">
         ${chip("all", "All", filter)}
         ${chip("notes", "Notes", filter)}
         ${chip("chords", "Chords", filter)}
       </div>
-      ${sessions.length ? `<article class="card">
+      ${sessions.length ? `<div>
         <p class="section-label">History</p>
         ${sessions.map((session) => historyBlock(session)).join("")}
-      </article>` : ""}
-      ${earned.length ? `<article class="card">
+      </div>` : `<p class="help">None yet.</p>`}
+      ${earned.length ? `<div>
         <p class="section-label">Earned</p>
         <ul class="summary-list">
           ${earned.map((mark) => `<li>${esc(mark.name)}</li>`).join("")}
         </ul>
-      </article>` : ""}
+      </div>` : ""}
     </section>
   `;
   main.querySelectorAll("[data-filter]").forEach((button) => {
     button.addEventListener("click", () => {
       api.model.progressFilter = button.dataset.filter;
       api.go("progress");
-    });
-  });
-  main.querySelectorAll("[data-expand]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const detail = button.nextElementSibling;
-      const open = detail.hidden;
-      detail.hidden = !open;
-      button.setAttribute("aria-expanded", String(open));
     });
   });
   return () => {};
@@ -494,13 +441,13 @@ function mountSettings(main, api) {
   const profile = api.model.profile;
   main.innerHTML = `
     <section class="stack">
-      <div class="card">
+      <div class="group">
         <p class="section-label">Profile</p>
         <label class="field">Name
           <input type="text" data-name maxlength="24" autocomplete="nickname" value="${esc(profile.name)}" placeholder="Your name">
         </label>
       </div>
-      <div class="card">
+      <div class="group">
         <p class="section-label">Appearance</p>
         <div class="seg" role="radiogroup" aria-label="Theme">
           ${segButton("theme", "dark", "Dark", settings.theme)}
@@ -509,37 +456,37 @@ function mountSettings(main, api) {
         </div>
         ${switchRow("focusMode", "Focus mode", settings.focusMode)}
       </div>
-      <div class="card">
+      <div class="group">
         <p class="section-label">Sound</p>
         ${switchRow("muted", "Mute", settings.muted)}
-        <label class="field" style="margin-top:10px">Volume
+        <label class="field">Volume
           <input type="range" min="0" max="100" step="1" data-volume value="${Math.round(settings.volume * 100)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(settings.volume * 100)}">
         </label>
-        <div class="seg" role="radiogroup" aria-label="Tone" style="margin-top:10px">
+        <div class="seg" role="radiogroup" aria-label="Tone">
           ${segButton("tone", "soft", "Softer", settings.tone)}
           ${segButton("tone", "bright", "Brighter", settings.tone)}
         </div>
-        ${switchRow("ambient", "Ambient pad", settings.ambient)}
+        ${switchRow("ambient", "Ambient", settings.ambient)}
         ${switchRow("haptics", "Haptics", settings.haptics)}
-        <button type="button" class="btn btn-ghost btn-small" data-preview>Preview tone</button>
+        <button type="button" class="row" data-preview>Preview tone</button>
       </div>
-      <div class="card">
-        <p class="section-label">Question</p>
-        <div class="seg" role="radiogroup" aria-label="Stimulus">
+      <div class="group">
+        <p class="section-label">Show</p>
+        <div class="seg" role="radiogroup" aria-label="What a question shows">
           ${segButton("stimulus", "both", "Both", settings.stimulus)}
           ${segButton("stimulus", "audio", "Audio only", settings.stimulus)}
           ${segButton("stimulus", "visual", "Staff only", settings.stimulus)}
         </div>
       </div>
-      <div class="card">
-        <p class="section-label">Clefs</p>
+      <div class="group">
+        <p class="section-label">Clef</p>
         <div class="seg" role="radiogroup" aria-label="Clef">
           ${segButton("clef", "treble", "Treble", settings.clef)}
           ${segButton("clef", "bass", "Bass", settings.clef)}
           ${segButton("clef", "both", "Both", settings.clef)}
         </div>
       </div>
-      <details class="card range-menu" data-range-menu>
+      <details class="range-menu" data-range-menu>
         <summary>Note range</summary>
         <div class="range-body">
           <div>
@@ -560,33 +507,31 @@ function mountSettings(main, api) {
           </div>
         </div>
       </details>
-      <div class="card">
-        <p class="section-label">Key signature</p>
-        <div class="seg" role="radiogroup" aria-label="Key signature mode">
+      <div class="group">
+        <p class="section-label">Key</p>
+        <div class="seg" role="radiogroup" aria-label="Key signature">
           ${segButton("keyMode", "off", "Off", settings.keyMode)}
           ${segButton("keyMode", "specific", "One key", settings.keyMode)}
           ${segButton("keyMode", "random", "Random", settings.keyMode)}
         </div>
-        <label class="field" style="margin-top:12px">Key
-          <select data-key ${settings.keyMode === "specific" ? "" : "disabled"}>${keyOptions(settings.keyId)}</select>
-        </label>
+        <select data-key aria-label="Key" ${settings.keyMode === "specific" ? "" : "hidden"}>${keyOptions(settings.keyId)}</select>
         ${switchRow("accidentals", "Accidentals", settings.accidentals)}
         ${switchRow("multipleAttempts", "Multiple attempts", settings.multipleAttempts)}
       </div>
-      <div class="card">
+      <div class="group">
         <p class="section-label">Daily goal</p>
         <div class="stepper">
           <button type="button" data-goal="-5" aria-label="Lower daily goal">−</button>
-          <strong data-goal-value>${settings.dailyGoal}</strong>
+          <strong data-goal-value>${settings.dailyGoal} questions</strong>
           <button type="button" data-goal="5" aria-label="Raise daily goal">+</button>
         </div>
       </div>
-      <div class="card">
-        <p class="section-label">On this device</p>
-        <div class="actions">
-          <button type="button" class="btn btn-ghost" data-export>Export backup</button>
-          <button type="button" class="btn btn-ghost" data-import>Import backup</button>
-          <button type="button" class="btn btn-danger" data-clear>Erase all data</button>
+      <div class="group">
+        <p class="section-label">Data</p>
+        <div class="rows">
+          <button type="button" class="row" data-export>Export</button>
+          <button type="button" class="row" data-import>Import</button>
+          <button type="button" class="row row-danger" data-clear>Erase data</button>
         </div>
         <input type="file" accept="application/json,.json" data-file hidden>
       </div>
@@ -605,7 +550,11 @@ function mountSettings(main, api) {
       main.querySelectorAll(`[data-seg="${key}"]`).forEach((item) => {
         item.setAttribute("aria-checked", item.dataset.value === value ? "true" : "false");
       });
-      if (key === "keyMode") main.querySelector("[data-key]").disabled = value !== "specific";
+      if (key === "keyMode") {
+        const select = main.querySelector("[data-key]");
+        select.hidden = value !== "specific";
+        select.disabled = value !== "specific";
+      }
     });
   });
 
@@ -677,6 +626,7 @@ function mountSettings(main, api) {
     main.querySelectorAll('[data-seg="keyMode"]').forEach((item) => {
       item.setAttribute("aria-checked", item.dataset.value === "specific" ? "true" : "false");
     });
+    event.target.hidden = false;
     event.target.disabled = false;
   });
 
@@ -684,7 +634,7 @@ function mountSettings(main, api) {
     button.addEventListener("click", () => {
       const goal = clamp(api.model.settings.dailyGoal + Number(button.dataset.goal), 5, 50);
       api.updateSettings({ dailyGoal: goal });
-      main.querySelector("[data-goal-value]").textContent = String(goal);
+      main.querySelector("[data-goal-value]").textContent = `${goal} questions`;
     });
   });
 
@@ -697,12 +647,6 @@ function mountSettings(main, api) {
   });
   main.querySelector("[data-clear]").addEventListener("click", () => api.clearData());
   return () => {};
-}
-
-function modeButton(mode, title, current) {
-  return `<button type="button" class="mode-card" data-mode="${mode}" aria-pressed="${mode === current}">
-    <strong>${title}</strong>
-  </button>`;
 }
 
 function segButton(group, value, label, current) {
@@ -759,42 +703,15 @@ function chip(id, label, current) {
 }
 
 function historyBlock(session) {
-  const snap = session.settings || {};
-  const detail = [
-    formatWhen(session.startedAt),
-    `${session.correct} correct`,
-    `Best streak ${session.bestStreak}`,
-    snap.clef ? `Clef ${snap.clef}` : "",
-    snap.keyMode === "specific" ? keyById(snap.keyId).name : snap.keyMode === "random" ? "Random keys" : "No signature",
-    snap.accidentals ? "Accidentals on" : "Accidentals off",
-    snap.multipleAttempts ? "Multiple attempts" : "One attempt",
-  ].filter(Boolean).join(" · ");
   return `
-    <button type="button" class="history-item" data-expand aria-expanded="false">
+    <div class="history-item">
       <span>
         <strong>${esc(labelMode(session.mode))} · ${esc(labelDifficulty(session.difficulty))}</strong>
         <span>${esc(formatWhen(session.startedAt))}</span>
       </span>
       <span>${formatPercent(session.accuracy)} · ${formatSeconds(session.avgReactionMs)}</span>
-    </button>
-    <div class="history-detail" hidden>${esc(detail)}</div>
+    </div>
   `;
-}
-
-function summaryItems(settings) {
-  const clef = { treble: "Treble clef", bass: "Bass clef", both: "Treble and bass, chosen per question" }[settings.clef];
-  const key = settings.keyMode === "off"
-    ? "No key signature"
-    : settings.keyMode === "random"
-      ? "Random key signatures"
-      : keyById(settings.keyId).name;
-  return [
-    clef,
-    key,
-    settings.accidentals ? "Accidentals on" : "Diatonic notes only",
-    settings.multipleAttempts ? "Multiple attempts" : "First tap is final",
-    { both: "Staff and audio", audio: "Audio only", visual: "Staff only" }[settings.stimulus],
-  ];
 }
 
 function canPractice(settings, setup) {

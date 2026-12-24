@@ -34,14 +34,21 @@
       <h1 class="top-title" id="top-title">NoteFlow</h1>
       <div class="topbar-slot" id="top-right"></div>
     </header>
-    <main id="main"></main>
+    <main id="main">
+      <div class="skeleton-screen" aria-hidden="true">
+        <span class="skeleton w-short"></span>
+        <span class="skeleton block"></span>
+        <span class="skeleton button"></span>
+        <span class="skeleton button"></span>
+      </div>
+    </main>
     <nav class="tabbar" id="tabbar" aria-label="Primary"></nav>
   </div>
   <div id="toast" class="toast" hidden role="status"></div>
   <div id="modal" hidden></div>
   <div id="live" class="sr-only" aria-live="polite"></div>
   <noscript>
-    <p class="noscript card">NoteFlow needs JavaScript for practice, sound, and saved progress.</p>
+    <p class="noscript">NoteFlow needs JavaScript for practice, sound, and saved progress.</p>
   </noscript>
   <script type="module" src="./js/app.js"></script>
 </body>

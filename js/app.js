@@ -152,7 +152,7 @@ async function requestLeave(route) {
   }
   const choice = await ask({
     title: "Leave this session?",
-    body: "You can save what you have finished, or drop this round.",
+    body: "",
     dismiss: "stay",
     actions: [
       { id: "save", label: "End and save", style: "btn-primary" },
@@ -245,11 +245,8 @@ function renderChrome() {
   if (model.route === "session") {
     right.innerHTML = "";
     model.syncSessionChrome?.(true);
-  } else if (model.route === "settings") {
-    right.innerHTML = "";
   } else {
-    right.innerHTML = `<button type="button" class="icon-btn" id="open-settings" aria-label="Settings">${icons.settings}</button>`;
-    document.getElementById("open-settings").addEventListener("click", () => requestLeave("settings"));
+    right.innerHTML = "";
   }
   const current = tabFor(model.route);
   document.querySelectorAll(".tab").forEach((tab) => {
@@ -335,7 +332,7 @@ async function importData(file) {
   }
   const choice = await ask({
     title: "Replace data on this device?",
-    body: "Importing overwrites your name, settings, and session history.",
+    body: "",
     dismiss: "cancel",
     actions: [
       { id: "import", label: "Replace data", style: "btn-primary" },
@@ -360,7 +357,7 @@ async function importData(file) {
 async function clearData() {
   const choice = await ask({
     title: "Erase everything on this device?",
-    body: "Sessions, streaks, your name, and settings will be removed. This can't be undone.",
+    body: "This can't be undone.",
     dismiss: "cancel",
     actions: [
       { id: "erase", label: "Erase data", style: "btn-danger" },
@@ -386,9 +383,9 @@ function ask({ title, body, actions, dismiss }) {
   root.hidden = false;
   root.innerHTML = `
     <div class="modal-back">
-      <div class="card modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="sheet modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
         <h2 id="modal-title">${esc(title)}</h2>
-        <p>${esc(body)}</p>
+        ${body ? `<p>${esc(body)}</p>` : ""}
         ${actions.map((action) => `<button type="button" class="btn ${action.style}" data-action="${esc(action.id)}">${esc(action.label)}</button>`).join("")}
       </div>
     </div>
