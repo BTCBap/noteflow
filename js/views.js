@@ -14,7 +14,7 @@ import {
   rangeOptions,
   spokenAnswer,
 } from "./theory.js";
-import { achievements, practiceStreak, questionsOnDay, sessionDelta, sparkline } from "./stats.js";
+import { achievements, bestRun, pointsOnDay, pointsTotal, practiceStreak, questionsOnDay, scoreSession, sessionDelta, sparkline } from "./stats.js";
 import { dayKey, esc, formatPercent, formatSeconds, formatWhen, greeting } from "./util.js";
 
 const NOTES = rangeOptions();
@@ -32,7 +32,9 @@ export function mount(main, api) {
 function mountHome(main, api) {
   const { profile, settings, sessions } = api.model;
   const streak = practiceStreak(sessions);
+  const run = bestRun(sessions);
   const today = questionsOnDay(sessions, dayKey());
+  const points = pointsOnDay(sessions, dayKey());
   const goal = settings.dailyGoal;
   const setup = settings.lastSetup;
   const install = !standalone() && api.model.installEvent
@@ -44,12 +46,20 @@ function mountHome(main, api) {
       <h2>${esc(greeting(profile.name))}</h2>
       <div class="stat-grid">
         <div>
-          <span class="stat-label">Streak</span>
-          <strong class="figure">${streak} ${streak === 1 ? "day" : "days"}</strong>
+          <span class="stat-label">Days</span>
+          <strong class="figure">${streak}</strong>
+        </div>
+        <div>
+          <span class="stat-label">Best run</span>
+          <strong class="figure">${run}</strong>
         </div>
         <div>
           <span class="stat-label">Today</span>
           <strong class="figure">${today}/${goal}</strong>
+        </div>
+        <div>
+          <span class="stat-label">Points</span>
+          <strong class="figure">${points}</strong>
         </div>
       </div>
       <button type="button" class="btn btn-primary" data-start>Start practice</button>
@@ -186,20 +196,27 @@ function mountSession(main, api) {
   let drawnId = null;
   let seenEvent = 0;
   let lastStatus = "";
+  let choiceSignature = "";
+  let shownStreak = 0;
 
   function settings() {
     return api.model.settings;
   }
 
-  function syncChrome(force = false) {
+  function syncChrome() {
     if (api.model.route !== "session") return;
     const snap = practice.snapshot();
     const paused = snap.status === "paused";
     const slot = document.getElementById("top-right");
-    const existing = document.getElementById("session-pause");
-    if (!force && existing && existing.dataset.paused === String(paused)) return;
-    slot.innerHTML = `<button type="button" class="icon-btn" id="session-pause" data-paused="${paused}" aria-label="${paused ? "Resume practice" : "Pause practice"}">${paused ? icons.play : icons.pause}</button>`;
-    slot.querySelector("button").addEventListener("click", () => togglePause());
+    let button = document.getElementById("session-pause");
+    if (!button) {
+      slot.innerHTML = `<button type="button" class="icon-btn icon-swap" id="session-pause" data-tip="Pause" aria-label="Pause practice"><span class="swap-pause">${icons.pause}</span><span class="swap-play">${icons.play}</span></button>`;
+      button = slot.querySelector("#session-pause");
+      button.addEventListener("click", () => togglePause());
+    }
+    button.classList.toggle("is-paused", paused);
+    button.dataset.tip = paused ? "Resume" : "Pause";
+    button.setAttribute("aria-label", paused ? "Resume practice" : "Pause practice");
   }
 
   function togglePause() {
@@ -238,9 +255,22 @@ function mountSession(main, api) {
     nodes.timer.hidden = prefs.focusMode;
     if (!prefs.focusMode) nodes.timer.textContent = formatSeconds(snap.elapsedMs);
     if (snap.streak > 1 && snap.status === "asking") {
+      const increased = snap.streak > shownStreak;
       nodes.streak.hidden = false;
       nodes.streak.textContent = `Streak ${snap.streak}`;
-    } else nodes.streak.hidden = true;
+      if (increased) {
+        nodes.streak.classList.remove("pulse");
+        void nodes.streak.offsetWidth;
+        nodes.streak.classList.add("pulse");
+      }
+      shownStreak = snap.streak;
+    } else if (snap.status === "asking") {
+      nodes.streak.hidden = true;
+      nodes.streak.classList.remove("pulse");
+      shownStreak = snap.streak;
+    } else {
+      nodes.streak.hidden = true;
+    }
 
     nodes.pause.hidden = snap.status !== "paused";
     nodes.error.hidden = snap.status !== "error";
@@ -249,6 +279,7 @@ function mountSession(main, api) {
 
     if (snap.status === "error") {
       nodes.choices.innerHTML = "";
+      choiceSignature = "";
       syncChrome();
       return;
     }
@@ -273,17 +304,29 @@ function mountSession(main, api) {
     const question = snap.question;
     const prefs = settings();
     if (prefs.stimulus === "audio") {
-      nodes.paper.innerHTML = `<div class="listen"><strong>Listen</strong></div>`;
+      if (!nodes.paper.querySelector(".listen")) {
+        nodes.paper.innerHTML = `<div class="listen"><strong>Listen</strong></div>`;
+      }
     } else {
-      renderStaff(nodes.paper, question);
+      renderStaff(nodes.paper, question, { noteStyle: prefs.noteStyle });
     }
-    nodes.choices.className = `choices ${question.mode}`;
-    nodes.choices.style.gridTemplateColumns = "";
-    nodes.choices.style.gridTemplateRows = "";
-    nodes.choices.innerHTML = question.choices.map((choice) => `
-      <button type="button" class="choice" data-id="${esc(choice.id)}" aria-label="${esc(choice.spoken || choice.label)}">${esc(choice.label)}</button>
-    `).join("");
-    if (question.mode === "notes") placeNoteKeys(nodes.choices, question.choices);
+    const signature = `${question.mode}:${question.choices.map((choice) => choice.id).join(",")}`;
+    if (signature !== choiceSignature) {
+      choiceSignature = signature;
+      nodes.choices.className = `choices ${question.mode}`;
+      nodes.choices.style.gridTemplateColumns = "";
+      nodes.choices.style.gridTemplateRows = "";
+      nodes.choices.innerHTML = question.choices.map((choice) => `
+        <button type="button" class="choice" data-id="${esc(choice.id)}" aria-label="${esc(choice.spoken || choice.label)}">${esc(choice.label)}</button>
+      `).join("");
+      if (question.mode === "notes") placeNoteKeys(nodes.choices, question.choices);
+    } else {
+      nodes.choices.querySelectorAll(".choice").forEach((button) => {
+        button.className = "choice";
+        button.disabled = false;
+        button.setAttribute("aria-invalid", "false");
+      });
+    }
     if (prefs.stimulus !== "visual") api.audio.playQuestion(question.notes.map((note) => note.midi));
     else api.audio.stopQuestion();
     const clef = question.clef === "bass" ? "Bass clef." : "Treble clef.";
@@ -355,18 +398,20 @@ function mountResults(main, api) {
   const delta = sessionDelta(result, api.model.resultPrevious);
   const compare = comparisonSentence(result, delta);
   const title = result.reason === "time" ? "Time's up" : result.reason === "ended" ? "Session ended" : "Session complete";
+  const points = scoreSession(result);
   main.innerHTML = `
     <section class="stack">
-      <div>
+      <div class="result-hero">
         <h2>${esc(title)}</h2>
-        <div class="score">${formatPercent(result.accuracy)}</div>
-        <p class="lede">${result.correct} of ${result.questionsAnswered} ${result.mode === "notes" ? "notes" : "chords"} · ${esc(labelDifficulty(result.difficulty))} · ${formatSeconds(result.avgReactionMs)} average</p>
+        ${rollScore(result.accuracy)}
+        <p class="lede">${result.correct} of ${result.questionsAnswered} ${result.mode === "notes" ? "notes" : "chords"} · ${esc(labelDifficulty(result.difficulty))} · ${formatSeconds(result.avgReactionMs)} average · ${points} points</p>
       </div>
       <p class="lede">${esc(compare)}</p>
       <button type="button" class="btn btn-primary" data-again>Practice again</button>
       <button type="button" class="btn btn-ghost" data-home>Home</button>
     </section>
   `;
+  if (result.reason === "complete") celebrate(main.querySelector(".result-hero"));
   main.querySelector("[data-again]").addEventListener("click", () => api.practiceAgain(result));
   main.querySelector("[data-home]").addEventListener("click", () => api.go("home"));
   return () => {};
@@ -377,6 +422,8 @@ function mountProgress(main, api) {
   const sessions = [...api.model.sessions].reverse().filter((session) => filter === "all" || session.mode === filter);
   const chronological = sessions.slice().reverse();
   const streak = practiceStreak(api.model.sessions);
+  const run = bestRun(api.model.sessions);
+  const points = pointsTotal(api.model.sessions);
   const total = api.model.sessions.reduce((sum, session) => sum + session.questionsAnswered, 0);
   const timeLabel = formatSpan(api.model.sessions.reduce((sum, session) => sum + (session.durationMs || 0), 0));
 
@@ -384,16 +431,24 @@ function mountProgress(main, api) {
     <section class="stack">
       <div class="stat-grid">
         <div>
-          <span class="stat-label">Sessions</span>
-          <strong class="figure">${api.model.sessions.length}</strong>
+          <span class="stat-label">Days</span>
+          <strong class="figure">${streak}</strong>
+        </div>
+        <div>
+          <span class="stat-label">Best run</span>
+          <strong class="figure">${run}</strong>
+        </div>
+        <div>
+          <span class="stat-label">Points</span>
+          <strong class="figure">${points}</strong>
         </div>
         <div>
           <span class="stat-label">Questions</span>
           <strong class="figure">${total}</strong>
         </div>
         <div>
-          <span class="stat-label">Streak</span>
-          <strong class="figure">${streak} ${streak === 1 ? "day" : "days"}</strong>
+          <span class="stat-label">Sessions</span>
+          <strong class="figure">${api.model.sessions.length}</strong>
         </div>
         <div>
           <span class="stat-label">Time</span>
@@ -417,7 +472,8 @@ function mountProgress(main, api) {
       </div>
       ${sessions.length ? `<div>
         <p class="section-label">History</p>
-        ${sessions.map((session) => historyBlock(session)).join("")}
+        ${sessions.map((session, index) => historyBlock(session, index)).join("")}
+        ${sessions.length > 8 ? `<button type="button" class="row" data-more>Show more</button>` : ""}
       </div>` : `<p class="help">None yet.</p>`}
       <div>
         <p class="section-label">Badges</p>
@@ -432,6 +488,12 @@ function mountProgress(main, api) {
       api.model.progressFilter = button.dataset.filter;
       api.go("progress");
     });
+  });
+  main.querySelector("[data-more]")?.addEventListener("click", (event) => {
+    main.querySelectorAll(".history-item[hidden]").forEach((item) => {
+      item.hidden = false;
+    });
+    event.currentTarget.remove();
   });
   return () => {};
 }
@@ -486,6 +548,13 @@ function mountSettings(main, api) {
           ${segButton("clef", "both", "Both", settings.clef)}
         </div>
       </div>
+      <div class="group">
+        <p class="section-label">Note heads</p>
+        <div class="seg" role="radiogroup" aria-label="Note heads">
+          ${segButton("noteStyle", "solid", "Solid", settings.noteStyle)}
+          ${segButton("noteStyle", "open", "Open", settings.noteStyle)}
+        </div>
+      </div>
       <details class="range-menu" data-range-menu>
         <summary>Note range</summary>
         <div class="range-body">
@@ -531,7 +600,7 @@ function mountSettings(main, api) {
         <div class="rows">
           <button type="button" class="row" data-export>Export</button>
           <button type="button" class="row" data-import>Import</button>
-          <button type="button" class="row row-danger" data-clear>Erase data</button>
+          <button type="button" class="row row-danger hold-erase" data-clear><span class="hold-fill" aria-hidden="true"></span><span>Hold to erase</span></button>
         </div>
         <input type="file" accept="application/json,.json" data-file hidden>
       </div>
@@ -546,10 +615,11 @@ function mountSettings(main, api) {
     button.addEventListener("click", () => {
       const key = button.dataset.seg;
       const value = button.dataset.value;
-      api.updateSettings({ [key]: value });
+      api.updateSettings({ [key]: value }, key === "theme" ? button : null);
       main.querySelectorAll(`[data-seg="${key}"]`).forEach((item) => {
         item.setAttribute("aria-checked", item.dataset.value === value ? "true" : "false");
       });
+      if (key === "noteStyle") paintOpenRange();
       if (key === "keyMode") {
         const select = main.querySelector("[data-key]");
         select.hidden = value !== "specific";
@@ -585,7 +655,7 @@ function mountSettings(main, api) {
       clef,
       key: keyById("C"),
       notes: [parseNatural(lowName), parseNatural(highName)],
-    });
+    }, { noteStyle: api.model.settings.noteStyle });
   }
   const rangeMenu = main.querySelector("[data-range-menu]");
   function paintOpenRange() {
@@ -613,6 +683,10 @@ function mountSettings(main, api) {
       const high = NOTES.indexOf(next[highField]);
       if (low < 0 || high < 0 || low >= high) {
         error.hidden = false;
+        const end = button.closest(".range-end");
+        end.classList.remove("shake");
+        void end.offsetWidth;
+        end.classList.add("shake");
         return;
       }
       error.hidden = true;
@@ -645,8 +719,87 @@ function mountSettings(main, api) {
     event.target.value = "";
     if (file) api.importData(file);
   });
-  main.querySelector("[data-clear]").addEventListener("click", () => api.clearData());
+  bindHoldErase(main.querySelector("[data-clear]"), () => api.clearData());
   return () => {};
+}
+
+function bindHoldErase(button, onHold) {
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let timer = 0;
+  let holding = false;
+  let finished = false;
+  const fill = button.querySelector(".hold-fill");
+
+  button.addEventListener("click", (event) => {
+    if (finished) {
+      finished = false;
+      return;
+    }
+    if (reduce || event.detail === 0) onHold();
+  });
+  if (reduce) return;
+
+  const cancel = () => {
+    if (!holding) return;
+    const width = getComputedStyle(fill).width;
+    holding = false;
+    window.clearTimeout(timer);
+    button.classList.remove("is-holding");
+    fill.style.transition = "none";
+    fill.style.width = width;
+    void fill.offsetWidth;
+    fill.style.transition = "width 0.2s linear";
+    fill.style.width = "0";
+  };
+
+  button.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    holding = true;
+    fill.style.transition = "";
+    fill.style.width = "";
+    button.classList.add("is-holding");
+    timer = window.setTimeout(() => {
+      holding = false;
+      finished = true;
+      button.classList.remove("is-holding");
+      fill.style.width = "";
+      onHold();
+    }, 2000);
+  });
+  button.addEventListener("pointerup", cancel);
+  button.addEventListener("pointerleave", cancel);
+  button.addEventListener("pointercancel", cancel);
+}
+
+function rollScore(ratio) {
+  const text = formatPercent(ratio);
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || !/^\d+%$/.test(text)) {
+    return `<div class="score">${esc(text)}</div>`;
+  }
+  const digits = [...text].map((ch) => {
+    if (!/\d/.test(ch)) return `<span class="roll-static">${esc(ch)}</span>`;
+    return `<span class="roll-digit" aria-hidden="true"><span>${esc(ch)}</span></span>`;
+  }).join("");
+  return `<div class="score roll-score"><span class="sr-only">${esc(text)}</span>${digits}</div>`;
+}
+
+function celebrate(root) {
+  if (!root || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const layer = document.createElement("div");
+  layer.className = "confetti";
+  layer.setAttribute("aria-hidden", "true");
+  for (let i = 0; i < 12; i += 1) {
+    const bit = document.createElement("span");
+    const x = Math.round((i - 5.5) * 22 + ((i % 3) - 1) * 8);
+    const y = 28 + (i % 4) * 16;
+    bit.style.setProperty("--x", `${x}px`);
+    bit.style.setProperty("--y", `${y}px`);
+    bit.style.setProperty("--r", `${(i % 2 ? 1 : -1) * (18 + i * 7)}deg`);
+    bit.style.setProperty("--d", `${(i * 0.03).toFixed(2)}s`);
+    layer.append(bit);
+  }
+  root.append(layer);
+  window.setTimeout(() => layer.remove(), 1200);
 }
 
 function segButton(group, value, label, current) {
@@ -703,9 +856,11 @@ function chip(id, label, current) {
   return `<button type="button" class="chip" data-filter="${id}" aria-pressed="${id === current}">${label}</button>`;
 }
 
-function historyBlock(session) {
+function historyBlock(session, index) {
+  const delay = index < 6 ? ` style="--i:${index}"` : "";
+  const hidden = index >= 8 ? " hidden" : "";
   return `
-    <div class="history-item">
+    <div class="history-item"${delay}${hidden}>
       <span>
         <strong>${esc(labelMode(session.mode))} · ${esc(labelDifficulty(session.difficulty))}</strong>
         <span>${esc(formatWhen(session.startedAt))}</span>

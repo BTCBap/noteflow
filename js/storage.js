@@ -29,6 +29,7 @@ export const DEFAULT_SETTINGS = {
   keyMode: "off",
   keyId: "C",
   accidentals: false,
+  noteStyle: "solid",
   multipleAttempts: true,
   dailyGoal: 15,
   lastSetup: {
@@ -84,6 +85,7 @@ export function mergeSettings(saved) {
   if (!["both", "audio", "visual"].includes(base.stimulus)) base.stimulus = "both";
   if (!["treble", "bass", "both"].includes(base.clef)) base.clef = "both";
   if (!["off", "specific", "random"].includes(base.keyMode)) base.keyMode = "off";
+  if (!["solid", "open"].includes(base.noteStyle)) base.noteStyle = "solid";
   if (!["notes", "chords"].includes(base.lastSetup.mode)) base.lastSetup.mode = "notes";
   if (!["easy", "intermediate", "expert"].includes(base.lastSetup.difficulty)) base.lastSetup.difficulty = "easy";
   if (!["questions", "time"].includes(base.lastSetup.limitType)) base.lastSetup.limitType = "questions";

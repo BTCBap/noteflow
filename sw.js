@@ -5,7 +5,7 @@
  * Bump CACHE when shipping a new set of files.
  */
 
-const CACHE = "noteflow-v9";
+const CACHE = "noteflow-v10";
 
 const FILES = [
   "./",

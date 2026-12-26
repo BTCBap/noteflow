@@ -76,12 +76,9 @@ function drawSharp(parent, x, y) {
 
 function drawFlat(parent, x, y) {
   const g = el("g", { transform: `translate(${x} ${y})` }, parent);
-  el("line", {
-    x1: 0, y1: -19, x2: 0, y2: 5.5,
-    stroke: "currentColor", "stroke-width": 1.35, "stroke-linecap": "round",
-  }, g);
+  // One filled outline: the stem is the left edge, and the bowl meets it at both ends.
   el("path", {
-    d: "M0.2 -0.4 C0.2 6.4 8.4 7.2 8.4 1.2 C8.4 -3.6 1.4 -5.4 0.2 -1.6 Z",
+    d: "M0.4 -18 L0.4 5.2 C0.8 7.4 4.6 8.2 8.2 6.2 C12.6 3.8 13.2 -0.8 9.4 -3.2 C6.6 -5 2.8 -4.2 1.8 -2.4 L1.8 -18 Z",
     fill: "currentColor",
   }, g);
 }
@@ -115,7 +112,7 @@ function drawAccidental(parent, kind, x, y) {
   else if (kind === "n") drawNatural(parent, x, y);
   else if (kind === 2) drawDoubleSharp(parent, x, y);
   else if (kind === -2) {
-    drawFlat(parent, x - 7, y);
+    drawFlat(parent, x - 9, y);
     drawFlat(parent, x + 2, y);
   }
 }
@@ -157,31 +154,33 @@ function ledgerSet(items) {
   return [...spots];
 }
 
-export function renderStaff(container, question) {
+const FRAME_TOP = 13;
+const FRAME_BOTTOM = -5;
+const STAFF_W = 228;
+const NOTE_X = 164;
+
+export function renderStaff(container, question, options = {}) {
+  const hollow = options.noteStyle === "open";
   const { clef, key, notes } = question;
   const items = layoutNotes(notes, clef);
   const accidentals = layoutAccidentals(items, key);
   const slots = signatureSlots(key, clef);
-  const positions = items.map((item) => item.pos);
-  const topPos = Math.max(8, ...positions) + 3.4;
-  const bottomPos = Math.min(0, ...positions) - 3.4;
+  const topPos = FRAME_TOP;
+  const bottomPos = FRAME_BOTTOM;
   const topY = 8;
   const yOf = (pos) => topY + (topPos - pos) * (LS / 2);
+  const width = STAFF_W;
+  const height = yOf(bottomPos) + 8;
 
-  const clefWidth = clef === "bass" ? drawBassWidth() : 52;
-  const sigWidth = slots.length ? 10 + slots.length * 12 : 8;
-  const accColumns = accidentals.reduce((max, item) => Math.max(max, item.column), -1) + 1;
-  const accWidth = accColumns > 0 ? 8 + accColumns * 15 : 4;
-  const noteX = 6 + clefWidth + sigWidth + accWidth;
-  const colShift = 12;
-  const rx = 6.7;
-  const width = noteX + colShift + 26;
-  const height = yOf(bottomPos) + 6;
-
+  // Extra room on the left and top is fixed, so the clef can extend
+  // without moving the five lines or changing size between questions.
+  const viewX = -18;
+  const viewY = -32;
   const svg = el("svg", {
-    viewBox: `0 0 ${width} ${height}`,
+    viewBox: `${viewX} ${viewY} ${width - viewX} ${height - viewY}`,
     width: "100%",
-    height: "auto",
+    height: "100%",
+    preserveAspectRatio: "xMidYMid meet",
     role: "img",
     "aria-hidden": "true",
   });
@@ -200,9 +199,12 @@ export function renderStaff(container, question) {
     }, svg);
   }
 
-  const centerX = (item) => noteX + item.col * colShift;
-  const minX = Math.min(...items.map(centerX));
-  const maxX = Math.max(...items.map(centerX));
+  const clefWidth = clef === "bass" ? drawBassWidth() : 52;
+  const cols = items.map((item) => item.col);
+  const midCol = cols.length ? (Math.min(...cols) + Math.max(...cols)) / 2 : 0;
+  const centerX = (item) => NOTE_X + (item.col - midCol) * 13;
+  const minX = cols.length ? Math.min(...items.map(centerX)) : NOTE_X;
+  const maxX = cols.length ? Math.max(...items.map(centerX)) : NOTE_X;
   for (const pos of ledgerSet(items)) {
     el("line", {
       x1: minX - 12,
@@ -222,34 +224,40 @@ export function renderStaff(container, question) {
     drawAccidental(svg, slot.alter, 6 + clefWidth + index * 12, y);
   });
 
-  const avg = positions.reduce((sum, pos) => sum + pos, 0) / positions.length;
-  const stemUp = avg < 4;
-  const stemX = stemUp ? maxX + rx - 0.7 : minX - rx + 0.7;
-  const top = Math.min(...items.map((item) => yOf(item.pos)));
-  const bot = Math.max(...items.map((item) => yOf(item.pos)));
-  const reach = LS * 3.35;
-  el("line", {
-    x1: stemX,
-    x2: stemX,
-    y1: stemUp ? bot - 1 : top + 1,
-    y2: stemUp ? top - reach : bot + reach,
-    stroke: "currentColor",
-    "stroke-width": 1.25,
-    "stroke-linecap": "round",
-  }, svg);
+  const rx = 6.7;
+  if (!hollow && items.length) {
+    const positions = items.map((item) => item.pos);
+    const avg = positions.reduce((sum, pos) => sum + pos, 0) / positions.length;
+    const stemUp = avg < 4;
+    const stemX = stemUp ? maxX + rx - 0.7 : minX - rx + 0.7;
+    const top = Math.min(...items.map((item) => yOf(item.pos)));
+    const bot = Math.max(...items.map((item) => yOf(item.pos)));
+    const reach = LS * 3.35;
+    el("line", {
+      x1: stemX,
+      x2: stemX,
+      y1: stemUp ? bot - 1 : top + 1,
+      y2: stemUp ? top - reach : bot + reach,
+      stroke: "currentColor",
+      "stroke-width": 1.25,
+      "stroke-linecap": "round",
+    }, svg);
+  }
 
   for (const item of items) {
     const cx = centerX(item);
     const cy = yOf(item.pos);
     el("ellipse", {
       cx, cy, rx, ry: 4.75,
-      fill: "currentColor",
+      fill: hollow ? "none" : "currentColor",
+      stroke: hollow ? "currentColor" : "none",
+      "stroke-width": hollow ? 1.45 : 0,
       transform: `rotate(-20 ${cx} ${cy})`,
     }, svg);
   }
 
   for (const acc of accidentals) {
-    const x = noteX - rx - 12 - acc.column * 15;
+    const x = centerX(acc.item) - rx - 16 - acc.column * 14;
     drawAccidental(svg, acc.kind, x, yOf(acc.item.pos));
   }
 
@@ -261,14 +269,6 @@ export function renderStaff(container, question) {
   }, svg);
 
   container.replaceChildren(svg);
-  const box = svg.getBBox();
-  const pad = 3;
-  if (box.width > 0 && box.height > 0) {
-    svg.setAttribute(
-      "viewBox",
-      `${(box.x - pad).toFixed(2)} ${(box.y - pad).toFixed(2)} ${(box.width + pad * 2).toFixed(2)} ${(box.height + pad * 2).toFixed(2)}`,
-    );
-  }
 }
 
 function drawBassWidth() {

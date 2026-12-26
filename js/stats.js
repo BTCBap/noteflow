@@ -35,6 +35,29 @@ export function sessionDelta(current, previous) {
   };
 }
 
+/** Points for right answers, with a small bonus when the average is quick. */
+export function scoreSession(session) {
+  const correct = Number(session?.correct) || 0;
+  const ms = Number(session?.avgReactionMs) || 0;
+  const speed = ms > 0 && ms <= 2000 ? 4 : ms > 0 && ms <= 4000 ? 2 : 0;
+  return correct * (10 + speed);
+}
+
+export function pointsTotal(sessions) {
+  return sessions.reduce((sum, session) => sum + scoreSession(session), 0);
+}
+
+export function pointsOnDay(sessions, day = dayKey()) {
+  return sessions
+    .filter((session) => dayKey(new Date(session.startedAt)) === day)
+    .reduce((sum, session) => sum + scoreSession(session), 0);
+}
+
+/** Longest run of correct answers inside one saved session. */
+export function bestRun(sessions) {
+  return sessions.reduce((best, session) => Math.max(best, Number(session?.bestStreak) || 0), 0);
+}
+
 export function previousLike(sessions, current) {
   const older = sessions
     .filter((session) => session.id !== current.id && session.mode === current.mode)

@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createPractice } from "../js/practice.js";
-import { DEFAULT_SETTINGS } from "../js/storage.js";
+import { bestRun, pointsOnDay, pointsTotal, scoreSession } from "../js/stats.js";
+import { DEFAULT_SETTINGS, mergeSettings } from "../js/storage.js";
 
 function harness(patch = {}, limitValue = 3) {
   let time = 5000;
@@ -101,4 +102,31 @@ test("the question limit ends the session after the last answer is shown", () =>
   assert.equal(session.result().accuracy, 1);
   assert.equal(session.result().reason, "complete");
   assert.equal(session.result().bestReactionMs, 1100);
+});
+
+test("points reward correct answers and a faster average", () => {
+  assert.equal(scoreSession(null), 0);
+  assert.equal(scoreSession({}), 0);
+  assert.equal(scoreSession({ correct: 0, avgReactionMs: 500 }), 0);
+  assert.equal(scoreSession({ correct: 3, avgReactionMs: 1500 }), 42);
+  assert.equal(scoreSession({ correct: 3, avgReactionMs: 3000 }), 36);
+  assert.equal(scoreSession({ correct: 3, avgReactionMs: 5000 }), 30);
+});
+
+test("day points and the best run read old sessions as zero", () => {
+  const sessions = [
+    { startedAt: "2026-12-25T12:00:00", correct: 2, avgReactionMs: 1000, bestStreak: 2 },
+    { startedAt: "2026-12-24T12:00:00", correct: 4, avgReactionMs: 1000, bestStreak: 5 },
+    { startedAt: "2026-12-25T18:00:00" },
+  ];
+  assert.equal(pointsOnDay(sessions, "2026-12-25"), 28);
+  assert.equal(pointsTotal(sessions), 84);
+  assert.equal(bestRun(sessions), 5);
+  assert.equal(bestRun([{}]), 0);
+});
+
+test("missing note style stays solid", () => {
+  assert.equal(mergeSettings({ volume: 0.5 }).noteStyle, "solid");
+  assert.equal(mergeSettings({ noteStyle: "open" }).noteStyle, "open");
+  assert.equal(mergeSettings({ noteStyle: "nope" }).noteStyle, "solid");
 });

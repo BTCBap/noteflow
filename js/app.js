@@ -45,14 +45,14 @@ const api = {
 };
 
 let destroyView = () => {};
-let toastTimer = 0;
 let closeAsk = null;
+let tipTimer = 0;
 
 function dismissAsk() {
   if (closeAsk) closeAsk("dismissed");
 }
 
-document.getElementById("tabbar").innerHTML = [
+document.getElementById("tabbar").innerHTML = `<span class="tab-glider" aria-hidden="true"></span>${[
   ["home", "Home", icons.home],
   ["practice", "Practice", icons.practice],
   ["progress", "Progress", icons.progress],
@@ -62,7 +62,7 @@ document.getElementById("tabbar").innerHTML = [
     ${icon}
     <span>${label}</span>
   </button>
-`).join("");
+`).join("")}`;
 
 document.getElementById("tabbar").addEventListener("click", (event) => {
   const button = event.target.closest("[data-route]");
@@ -100,7 +100,21 @@ window.addEventListener("beforeinstallprompt", (event) => {
 
 lockAppHeight();
 window.addEventListener("pageshow", lockAppHeight);
-window.addEventListener("resize", lockAppHeight);
+window.addEventListener("resize", () => {
+  lockAppHeight();
+  placeGlider();
+});
+document.addEventListener("pointerover", (event) => {
+  if (!event.target.closest?.("[data-tip]")) return;
+  window.clearTimeout(tipTimer);
+  tipTimer = window.setTimeout(() => document.body.classList.add("tips-hot"), 450);
+});
+document.addEventListener("pointerout", (event) => {
+  if (!event.target.closest?.("[data-tip]")) return;
+  if (event.relatedTarget?.closest?.("[data-tip]")) return;
+  window.clearTimeout(tipTimer);
+  document.body.classList.remove("tips-hot");
+});
 boot();
 
 function lockAppHeight() {
@@ -218,10 +232,10 @@ async function handleFinish(result) {
   go("results");
 }
 
-function updateSettings(patch) {
+function updateSettings(patch, origin) {
   Object.assign(model.settings, patch);
   saveSettings(model.settings);
-  if (Object.prototype.hasOwnProperty.call(patch, "theme")) applyTheme(model.settings.theme);
+  if (Object.prototype.hasOwnProperty.call(patch, "theme")) applyTheme(model.settings.theme, origin);
   audio.apply(model.settings);
 }
 
@@ -253,6 +267,28 @@ function renderChrome() {
     if (tab.dataset.route === current) tab.setAttribute("aria-current", "page");
     else tab.removeAttribute("aria-current");
   });
+  placeGlider();
+}
+
+function placeGlider() {
+  const bar = document.getElementById("tabbar");
+  const glider = bar?.querySelector(".tab-glider");
+  const current = bar?.querySelector('.tab[aria-current="page"]');
+  if (!glider || !current) return;
+  const barRect = bar.getBoundingClientRect();
+  const rect = current.getBoundingClientRect();
+  const width = Math.max(28, rect.width * 0.36);
+  const x = rect.left - barRect.left + (rect.width - width) / 2;
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!glider.dataset.placed || reduce) glider.style.transition = "none";
+  glider.style.width = `${width}px`;
+  glider.style.transform = `translateX(${x}px)`;
+  glider.dataset.placed = "1";
+  if (!reduce) {
+    window.requestAnimationFrame(() => {
+      glider.style.transition = "";
+    });
+  }
 }
 
 function tabFor(route) {
@@ -261,12 +297,35 @@ function tabFor(route) {
   return "home";
 }
 
-function applyTheme(theme) {
+function applyTheme(theme, origin) {
+  const previous = document.documentElement.dataset.theme;
   const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
   const dark = theme === "dark" || (theme !== "light" && systemDark);
-  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  const next = dark ? "dark" : "light";
+  document.documentElement.dataset.theme = next;
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.content = dark ? "#0c1220" : "#e7eef2";
+  if (origin && previous && previous !== next && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    wipeTheme(previous, origin);
+  }
+}
+
+function wipeTheme(previous, origin) {
+  const rect = origin.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  const radius = Math.hypot(Math.max(cx, window.innerWidth - cx), Math.max(cy, window.innerHeight - cy));
+  const overlay = document.createElement("div");
+  overlay.className = "theme-wipe";
+  overlay.style.background = previous === "dark" ? "#10141c" : "#f3f0ea";
+  overlay.style.clipPath = `circle(${radius}px at ${cx}px ${cy}px)`;
+  document.body.append(overlay);
+  window.requestAnimationFrame(() => {
+    overlay.style.clipPath = `circle(0px at ${cx}px ${cy}px)`;
+  });
+  const done = () => overlay.remove();
+  overlay.addEventListener("transitionend", done, { once: true });
+  window.setTimeout(done, 700);
 }
 
 function haptic(kind) {
@@ -283,13 +342,15 @@ function say(text) {
 }
 
 function toast(message) {
-  const el = document.getElementById("toast");
+  const stack = document.getElementById("toasts");
+  if (!stack) return;
+  const el = document.createElement("div");
+  el.className = "toast";
+  el.setAttribute("role", "status");
   el.textContent = message;
-  el.hidden = false;
-  window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => {
-    el.hidden = true;
-  }, 2600);
+  stack.append(el);
+  while (stack.children.length > 3) stack.firstElementChild.remove();
+  window.setTimeout(() => el.remove(), 2600);
 }
 
 async function install() {

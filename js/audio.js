@@ -12,6 +12,7 @@ export function createAudio() {
   let master = null;
   let settings = { volume: 0.75, muted: false, tone: "soft", ambient: false };
   let question = null;
+  let answerTone = null;
   let lastMidis = [];
   let pad = null;
   let padStopTimer = 0;
@@ -82,10 +83,11 @@ export function createAudio() {
    * `bright` opens the filter and raises the partial. `soft` stays near a sine.
    * Low notes add a fourth harmonic the phone speaker can actually play.
    */
-  function voice(midi, when, duration, peak, lowpass) {
+  function voice(midi, when, duration, peak, lowpass, shape) {
     const time = when ?? ctx.currentTime;
-    const bright = settings.tone === "bright";
-    const mix = toneMix(midi, bright);
+    const confirm = shape === "confirm";
+    const bright = !confirm && settings.tone === "bright";
+    const mix = confirm ? { partial: 0.015, fourth: 0, gain: 1 } : toneMix(midi, bright);
     const freq = 440 * 2 ** ((midi - 69) / 12);
     const osc = ctx.createOscillator();
     const partial = ctx.createOscillator();
@@ -100,17 +102,17 @@ export function createAudio() {
     partialGain.gain.value = mix.partial;
 
     filter.type = "lowpass";
-    filter.frequency.value = lowpass ?? (bright ? 1700 : 980);
+    filter.frequency.value = lowpass ?? (confirm ? 760 : (bright ? 1700 : 980));
     filter.Q.value = 0.4;
 
-    const attack = bright ? 0.018 : 0.04;
+    const attack = confirm ? 0.09 : (bright ? 0.018 : 0.04);
     const hold = Math.max(duration, attack + 0.22);
     const now = ctx.currentTime;
     // Hold silence until `time`. Otherwise the default gain of 1 plays through.
     gain.gain.setValueAtTime(0.0001, now);
     if (time > now + 0.001) gain.gain.setValueAtTime(0.0001, time);
     gain.gain.exponentialRampToValueAtTime(Math.max(peak, 0.0002), time + attack);
-    gain.gain.exponentialRampToValueAtTime(Math.max(peak * 0.55, 0.0002), time + attack + 0.16);
+    gain.gain.exponentialRampToValueAtTime(Math.max(peak * (confirm ? 0.7 : 0.55), 0.0002), time + attack + (confirm ? 0.24 : 0.16));
     gain.gain.exponentialRampToValueAtTime(0.0001, time + hold);
 
     partial.connect(partialGain);
@@ -139,7 +141,7 @@ export function createAudio() {
     return { osc, partial, fourth, gain, mix };
   }
 
-  function playMidis(midis, { duration, peakScale = 1, lowpass, delay = 0, spacing = 0.014 } = {}) {
+  function playMidis(midis, { duration, peakScale = 1, lowpass, delay = 0, spacing = 0.014, shape } = {}) {
     if (!unlock() || settings.muted || settings.volume <= 0 || !midis.length) return null;
     const dur = duration ?? (midis.length > 1 ? 1.65 : 1.2);
     const base = (settings.tone === "bright" ? 0.4 : 0.34) * peakScale;
@@ -151,8 +153,8 @@ export function createAudio() {
     const share = spacing < 0.05 ? Math.sqrt(midis.length) : 1;
     midis.forEach((midi, index) => {
       const when = begin + index * spacing;
-      const mix = toneMix(midi, settings.tone === "bright");
-      const played = voice(midi, when, dur, (base * mix.gain) / share, lowpass);
+      const mix = shape === "confirm" ? { gain: 1 } : toneMix(midi, settings.tone === "bright");
+      const played = voice(midi, when, dur, (base * mix.gain) / share, lowpass, shape);
       gains.push(played.gain);
       oscs.push({ node: played.osc, start: when }, { node: played.partial, start: when });
       if (played.fourth) oscs.push({ node: played.fourth, start: when });
@@ -160,10 +162,16 @@ export function createAudio() {
     return { gains, oscs };
   }
 
+  function stopAnswer() {
+    stopHandle(answerTone);
+    answerTone = null;
+  }
+
   function playQuestion(midis) {
     // Let the previous tone fall away before the new attack, so repeated
     // "Hear again" taps replace the sound instead of stacking it.
     const delay = question ? 0.03 : 0;
+    stopAnswer();
     stopQuestion();
     lastMidis = midis.slice();
     question = playMidis(midis, { delay });
@@ -180,14 +188,27 @@ export function createAudio() {
 
   function feedback(correct) {
     stopQuestion();
+    stopAnswer();
     if (!unlock()) return;
     if (correct) {
-      // Same voice as a question note. The second tone waits out the first
-      // so the two peaks do not add.
-      playMidis([84, 88], { duration: 0.28, spacing: 0.26 });
+      // Soft mid-range confirmation. Spaced so the two peaks do not add,
+      // and quieter than a practice note.
+      // The second tone starts after the first has ended, so the peaks do not add.
+      answerTone = playMidis([64, 67], {
+        duration: 0.28,
+        spacing: 0.34,
+        peakScale: 0.75,
+        lowpass: 760,
+        shape: "confirm",
+      });
       return;
     }
-    playMidis([48], { duration: 0.22 });
+    answerTone = playMidis([55], {
+      duration: 0.32,
+      peakScale: 0.8,
+      lowpass: 680,
+      shape: "confirm",
+    });
   }
 
   function preview() {
