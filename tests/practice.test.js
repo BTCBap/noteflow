@@ -125,8 +125,10 @@ test("day points and the best run read old sessions as zero", () => {
   assert.equal(bestRun([{}]), 0);
 });
 
-test("missing note style stays solid", () => {
-  assert.equal(mergeSettings({ volume: 0.5 }).noteStyle, "solid");
-  assert.equal(mergeSettings({ noteStyle: "open" }).noteStyle, "open");
-  assert.equal(mergeSettings({ noteStyle: "nope" }).noteStyle, "solid");
+test("note heads stay open until the player picks a style", () => {
+  assert.equal(mergeSettings({ volume: 0.5 }).noteStyle, "open");
+  assert.equal(mergeSettings({ noteStyle: "solid" }).noteStyle, "open");
+  assert.equal(mergeSettings({ noteStyle: "solid", noteStyleSet: true }).noteStyle, "solid");
+  assert.equal(mergeSettings({ noteStyle: "mixed", noteStyleSet: true }).noteStyle, "mixed");
+  assert.equal(mergeSettings({ noteStyle: "nope", noteStyleSet: true }).noteStyle, "open");
 });

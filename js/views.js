@@ -319,7 +319,7 @@ function mountSession(main, api) {
       nodes.choices.innerHTML = question.choices.map((choice) => `
         <button type="button" class="choice" data-id="${esc(choice.id)}" aria-label="${esc(choice.spoken || choice.label)}">${esc(choice.label)}</button>
       `).join("");
-      if (question.mode === "notes") placeNoteKeys(nodes.choices, question.choices);
+      if (question.mode === "notes") placeNoteKeys(nodes.choices);
     } else {
       nodes.choices.querySelectorAll(".choice").forEach((button) => {
         button.className = "choice";
@@ -553,6 +553,7 @@ function mountSettings(main, api) {
         <div class="seg" role="radiogroup" aria-label="Note heads">
           ${segButton("noteStyle", "solid", "Solid", settings.noteStyle)}
           ${segButton("noteStyle", "open", "Open", settings.noteStyle)}
+          ${segButton("noteStyle", "mixed", "Mixed", settings.noteStyle)}
         </div>
       </div>
       <details class="range-menu" data-range-menu>
@@ -615,7 +616,9 @@ function mountSettings(main, api) {
     button.addEventListener("click", () => {
       const key = button.dataset.seg;
       const value = button.dataset.value;
-      api.updateSettings({ [key]: value }, key === "theme" ? button : null);
+      const patch = { [key]: value };
+      if (key === "noteStyle") patch.noteStyleSet = true;
+      api.updateSettings(patch, key === "theme" ? button : null);
       main.querySelectorAll(`[data-seg="${key}"]`).forEach((item) => {
         item.setAttribute("aria-checked", item.dataset.value === value ? "true" : "false");
       });
@@ -788,18 +791,26 @@ function celebrate(root) {
   const layer = document.createElement("div");
   layer.className = "confetti";
   layer.setAttribute("aria-hidden", "true");
-  for (let i = 0; i < 12; i += 1) {
+  const colors = ["var(--teal)", "color-mix(in srgb, var(--teal) 62%, white)", "var(--paper)"];
+  const count = 24;
+  for (let i = 0; i < count; i += 1) {
     const bit = document.createElement("span");
-    const x = Math.round((i - 5.5) * 22 + ((i % 3) - 1) * 8);
-    const y = 28 + (i % 4) * 16;
+    const angle = (i / count) * Math.PI * 2 - Math.PI / 2;
+    const dist = 54 + (i % 4) * 16;
+    const x = Math.round(Math.cos(angle) * (dist + 36));
+    const y = Math.round(Math.sin(angle) * dist);
     bit.style.setProperty("--x", `${x}px`);
     bit.style.setProperty("--y", `${y}px`);
-    bit.style.setProperty("--r", `${(i % 2 ? 1 : -1) * (18 + i * 7)}deg`);
-    bit.style.setProperty("--d", `${(i * 0.03).toFixed(2)}s`);
+    bit.style.setProperty("--r", `${(i % 2 ? 1 : -1) * (40 + (i % 6) * 28)}deg`);
+    bit.style.setProperty("--d", `${(i % 7) * 0.02}s`);
+    bit.style.setProperty("--c", colors[i % colors.length]);
+    bit.style.setProperty("--w", i % 3 === 0 ? "6px" : "8px");
+    bit.style.setProperty("--h", i % 3 === 0 ? "6px" : "11px");
+    bit.style.setProperty("--rad", i % 3 === 0 ? "99px" : "2px");
     layer.append(bit);
   }
   root.append(layer);
-  window.setTimeout(() => layer.remove(), 1200);
+  window.setTimeout(() => layer.remove(), 1400);
 }
 
 function segButton(group, value, label, current) {
@@ -816,19 +827,12 @@ function switchRow(key, title, on) {
   </label>`;
 }
 
-function placeNoteKeys(container, choices) {
-  const steps = [...new Set(choices.map((choice) => Number(String(choice.id).split(":")[0])))]
-    .filter((step) => Number.isInteger(step))
-    .sort((a, b) => a - b);
-  const count = Math.max(steps.length, 1);
-  container.style.gridTemplateColumns = `repeat(${count}, var(--key))`;
-  container.style.gridTemplateRows = "repeat(3, var(--key))";
+function placeNoteKeys(container) {
+  container.style.gridTemplateColumns = "repeat(5, var(--key))";
+  container.style.gridTemplateRows = "";
   container.querySelectorAll(".choice").forEach((button) => {
-    const [step, alter] = button.dataset.id.split(":").map(Number);
-    const column = steps.indexOf(step) + 1;
-    if (column < 1 || !Number.isInteger(alter)) return;
-    button.style.gridColumn = String(column);
-    button.style.gridRow = String(alter + 2);
+    button.style.gridColumn = "";
+    button.style.gridRow = "";
   });
 }
 

@@ -160,7 +160,7 @@ const STAFF_W = 228;
 const NOTE_X = 164;
 
 export function renderStaff(container, question, options = {}) {
-  const hollow = options.noteStyle === "open";
+  const noteStyle = options.noteStyle === "open" || options.noteStyle === "mixed" ? options.noteStyle : "solid";
   const { clef, key, notes } = question;
   const items = layoutNotes(notes, clef);
   const accidentals = layoutAccidentals(items, key);
@@ -225,13 +225,22 @@ export function renderStaff(container, question, options = {}) {
   });
 
   const rx = 6.7;
-  if (!hollow && items.length) {
-    const positions = items.map((item) => item.pos);
+  const openHead = (item, index) => {
+    if (noteStyle === "open") return true;
+    if (noteStyle !== "mixed") return false;
+    if (items.length < 2) return ((item.step || 0) + (item.octave || 0)) % 2 === 1;
+    return index % 2 === 1;
+  };
+  const filled = items.filter((item, index) => !openHead(item, index));
+  if (filled.length) {
+    const positions = filled.map((item) => item.pos);
     const avg = positions.reduce((sum, pos) => sum + pos, 0) / positions.length;
     const stemUp = avg < 4;
-    const stemX = stemUp ? maxX + rx - 0.7 : minX - rx + 0.7;
-    const top = Math.min(...items.map((item) => yOf(item.pos)));
-    const bot = Math.max(...items.map((item) => yOf(item.pos)));
+    const filledMin = Math.min(...filled.map(centerX));
+    const filledMax = Math.max(...filled.map(centerX));
+    const stemX = stemUp ? filledMax + rx - 0.7 : filledMin - rx + 0.7;
+    const top = Math.min(...filled.map((item) => yOf(item.pos)));
+    const bot = Math.max(...filled.map((item) => yOf(item.pos)));
     const reach = LS * 3.35;
     el("line", {
       x1: stemX,
@@ -244,17 +253,18 @@ export function renderStaff(container, question, options = {}) {
     }, svg);
   }
 
-  for (const item of items) {
+  items.forEach((item, index) => {
     const cx = centerX(item);
     const cy = yOf(item.pos);
+    const open = openHead(item, index);
     el("ellipse", {
       cx, cy, rx, ry: 4.75,
-      fill: hollow ? "none" : "currentColor",
-      stroke: hollow ? "currentColor" : "none",
-      "stroke-width": hollow ? 1.45 : 0,
+      fill: open ? "none" : "currentColor",
+      stroke: open ? "currentColor" : "none",
+      "stroke-width": open ? 1.45 : 0,
       transform: `rotate(-20 ${cx} ${cy})`,
     }, svg);
-  }
+  });
 
   for (const acc of accidentals) {
     const x = centerX(acc.item) - rx - 16 - acc.column * 14;
